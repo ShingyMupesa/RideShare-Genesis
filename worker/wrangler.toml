@@ -36,6 +36,11 @@ id = "973b85361f5a4953b1f1438ec4a7305b"
 tag = "v1"
 new_sqlite_classes = ["BookingRoom"]
 
+# Daily Owner digest (src/lib/dailyDigest.js) — 04:00 UTC = 07:00 Nairobi
+# (EAT, UTC+3), so it lands first thing in the morning there.
+[triggers]
+crons = ["0 4 * * *"]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
@@ -80,9 +85,10 @@ MPESA_ENV = "sandbox"
 #   ADMIN_TOKEN          - required for /admin and /api/tracking/stats (see src/lib/adminAuth.js)
 #   STRIPE_SECRET_KEY     - required to enable the "Card (Stripe)" payment option (see src/lib/stripe.js).
 #                           Test-mode key (sk_test_...) pairs with the STRIPE_PUBLISHABLE_KEY above.
-#   RESEND_API_KEY         - required to actually send "forgot password" emails (see src/lib/resend.js).
-#                            Without it, a reset link is generated but only logged server-side —
-#                            nothing breaks, "forgot password" just isn't self-service yet.
+#   RESEND_API_KEY         - required to actually send "forgot password" emails (see src/lib/resend.js)
+#                            and the daily Owner digest (see src/lib/dailyDigest.js). Without it, a
+#                            reset link is generated but only logged server-side, and the daily cron
+#                            silently no-ops — nothing breaks, those two things just don't send.
 #   VAPID_PRIVATE_KEY_JWK   - required (with VAPID_PUBLIC_KEY above) to enable push notifications
 #                             (see src/lib/webpush.js). A JSON Web Key string, e.g.
 #                             {"key_ops":["sign"],"ext":true,"kty":"EC","x":"...","y":"...","crv":"P-256","d":"..."}.

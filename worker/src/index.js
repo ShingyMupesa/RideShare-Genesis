@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { verifyJwt } from './lib/jwt.js';
 import { ApiError } from './lib/errors.js';
+import { sendDailyDigest } from './lib/dailyDigest.js';
 
 import { users } from './routes/users.js';
 import { journeys } from './routes/journeys.js';
@@ -153,4 +154,12 @@ app.onError((err, c) => {
   return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Something went wrong' } }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  // Fires on the cron schedule in wrangler.toml's [triggers] — a daily
+  // email to the Owner with real numbers (new users, page views, revenue
+  // captured), not anything an admin has to remember to go check.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(sendDailyDigest(env).catch((err) => console.error('[daily-digest] failed:', err.message)));
+  },
+};
