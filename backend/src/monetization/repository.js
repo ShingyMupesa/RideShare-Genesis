@@ -25,6 +25,7 @@ function deserializePlan(row) {
     priceAmount: row.price_amount,
     currency: row.currency,
     billingPeriod: row.billing_period,
+    commissionRatePct: row.commission_rate_pct,
     perks: parsePerks(row.perks_json),
     active: !!row.active,
     subscriberCount: row.subscriber_count != null ? Number(row.subscriber_count) : undefined,

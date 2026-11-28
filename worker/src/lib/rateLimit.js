@@ -92,3 +92,14 @@ export const mpesaLimiter = rateLimit({
   max: 5,
   message: 'Too many M-Pesa payment attempts from this network. Please wait a few minutes and try again.',
 });
+
+// Ad impression/click logging feeds advertiser billing, so it needs a brake
+// against trivial inflation (a script hammering one endpoint) without
+// getting in the way of a real page that legitimately shows several ad
+// slots per session.
+export const adEventLimiter = rateLimit({
+  name: 'ad-event',
+  windowMs: 60 * 1000,
+  max: 60,
+  message: 'Too many requests.',
+});

@@ -7,6 +7,7 @@ import { createPaymentIntent, retrievePaymentIntent } from '../lib/stripe.js';
 import { initiateStkPush, queryStkPushStatus, parseCallbackMetadata } from '../lib/mpesa.js';
 import { mpesaLimiter } from '../lib/rateLimit.js';
 import { ensureSubscriptionTables } from './monetization.js';
+import { adsRevenueSummary } from './adSlots.js';
 import { requireAdmin } from '../lib/adminAuth.js';
 import { ensurePlatformSettingsTable } from '../lib/platformSettings.js';
 
@@ -424,5 +425,11 @@ revenueAdmin.get('/', requireAdmin, async (c) => {
   const { n } = await db
     .prepare("SELECT COUNT(*) AS n FROM driver_subscriptions WHERE status = 'active' AND (ended_at IS NULL OR ended_at > CURRENT_TIMESTAMP)")
     .first();
-  return c.json({ subscriptions, commission, activeSubscribers: Number(n) });
+  let ads = [];
+  try {
+    ads = await adsRevenueSummary(db);
+  } catch {
+    ads = [];
+  }
+  return c.json({ subscriptions, commission, ads, activeSubscribers: Number(n) });
 });

@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../services/api.js';
 import { whatsAppShareUrl } from '../utils/whatsapp.js';
 import { getSocket } from '../services/socket.js';
+import AdSlot from '../components/AdSlot.jsx';
 
 const FLOW = ['REQUESTED', 'MATCHED', 'BOOKING_REQUESTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED'];
 
@@ -277,6 +278,8 @@ export default function Booking() {
           <p className="muted" style={{ fontSize: '0.8rem' }}>{booking.impact.methodology}</p>
         </div>
       )}
+
+      <AdSlot placement="booking_confirmation" />
 
       <div className="grid-2">
         <div className="card">

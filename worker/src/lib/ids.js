@@ -12,6 +12,7 @@ const PREFIXES = {
   plan: 'pln',
   subscription: 'sub',
   adSlot: 'ads',
+  adEvent: 'adev',
   insurancePartner: 'ins',
 };
 
