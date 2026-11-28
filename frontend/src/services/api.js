@@ -102,6 +102,11 @@ export const api = {
   mpesaStkPush: (bookingId, phone) => request('/payments/mpesa/stk-push', { method: 'POST', body: { bookingId, phone } }),
   mpesaPaymentStatus: (paymentId) => request(`/payments/mpesa/${paymentId}/status`),
 
+  // Ads
+  activeAd: (placement) => request(`/ads/active?${new URLSearchParams({ placement }).toString()}`, { auth: false }),
+  adImpression: (id) => request(`/ads/${id}/impression`, { method: 'POST', auth: false }),
+  adClick: (id) => request(`/ads/${id}/click`, { method: 'POST', auth: false }),
+
   // Referrals
   myReferrals: () => request('/referrals/me'),
 

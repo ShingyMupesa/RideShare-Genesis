@@ -126,6 +126,7 @@ export function script() {
       }
       document.getElementById('revenueStatGrid').innerHTML =
         tiles(data.subscriptions, 'Subscription revenue') + tiles(data.commission, 'Ride commission') +
+        tiles(data.ads, 'Ad revenue (estimated)') +
         '<div class="stat"><div class="val">' + (data.activeSubscribers || 0) + '</div><div class="lbl">Current paying/comped subscribers</div></div>';
     } catch {
       // revenue tiles are best-effort; the plan table below still loads
