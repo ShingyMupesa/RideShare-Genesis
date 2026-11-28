@@ -9,6 +9,8 @@ import { createPaymentIntent, retrievePaymentIntent } from './stripe.js';
 import { initiateStkPush, queryStkPushStatus, parseCallbackMetadata } from './mpesa.js';
 import { mpesaLimiter } from '../middleware/rateLimit.js';
 import { getSetting } from '../governance/platformSettings.js';
+import { subscriberCommissionPct } from '../driverBilling/repository.js';
+import { getJourneyById } from '../journeys/repository.js';
 
 export const router = Router();
 
@@ -50,6 +52,20 @@ function commissionRateFromSettings() {
   return Number.isFinite(pct) && pct > 0 ? pct / 100 : 0;
 }
 
+// The rate for a specific booking: the platform rate, lowered to the
+// driver's plan rate when the journey's driver holds a current Pro Driver
+// subscription (see driverBilling/repository.js). Never higher than the
+// platform rate. Mirrors worker/src/routes/payments.js's
+// commissionRateForBooking exactly.
+function commissionRateForBooking(booking) {
+  const platformRate = commissionRateFromSettings();
+  if (platformRate === 0) return 0;
+  const journey = getJourneyById(booking.journeyId);
+  const planPct = subscriberCommissionPct(journey?.ownerId);
+  if (planPct === null || !Number.isFinite(planPct)) return platformRate;
+  return Math.min(platformRate, Math.max(planPct, 0) / 100);
+}
+
 router.get('/methods', (req, res) => {
   res.json({
     methods: SUPPORTED_METHODS,
@@ -86,7 +102,7 @@ router.post(
       method,
       amount: booking.totalPrice,
       currency: booking.currency,
-      commissionRate: commissionRateFromSettings(),
+      commissionRate: commissionRateForBooking(booking),
     });
 
     const authResult = await provider.authorize({ amount: booking.totalPrice, currency: booking.currency });
@@ -136,7 +152,7 @@ router.post(
       method: 'card_stripe',
       amount: booking.totalPrice,
       currency: booking.currency,
-      commissionRate: commissionRateFromSettings(),
+      commissionRate: commissionRateForBooking(booking),
     });
 
     let intent;
@@ -220,7 +236,7 @@ router.post(
       method: 'mpesa',
       amount: booking.totalPrice,
       currency: booking.currency,
-      commissionRate: commissionRateFromSettings(),
+      commissionRate: commissionRateForBooking(booking),
     });
 
     let stk;
