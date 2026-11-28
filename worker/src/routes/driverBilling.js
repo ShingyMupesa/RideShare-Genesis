@@ -425,6 +425,11 @@ revenueAdmin.get('/', requireAdmin, async (c) => {
   const { n } = await db
     .prepare("SELECT COUNT(*) AS n FROM driver_subscriptions WHERE status = 'active' AND (ended_at IS NULL OR ended_at > CURRENT_TIMESTAMP)")
     .first();
-  const ads = await adsRevenueSummary(db);
+  let ads = [];
+  try {
+    ads = await adsRevenueSummary(db);
+  } catch {
+    ads = [];
+  }
   return c.json({ subscriptions, commission, ads, activeSubscribers: Number(n) });
 });

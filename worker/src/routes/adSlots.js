@@ -23,7 +23,15 @@ const RATE_TYPES = ['flat', 'cpm', 'cpc'];
 // cover fresh environments; this is the safety net for an already-existing
 // production DB. ALTER TABLE ADD COLUMN throws "duplicate column name" once
 // it has already run, which is the expected/ignorable case here.
+//
+// Cached per isolate (Workers reuse the same isolate, and this module's
+// state, across many requests — see rateLimit.js's own note on this) so
+// this doesn't re-run its 2 CREATE + 5 ALTER attempts on *every* request:
+// this is now called from the public, unauthenticated, high-traffic ad
+// routes (routes/ads.js), not just admin CRUD.
+let adSlotsTableEnsured = false;
 async function ensureAdSlotsTable(db) {
+  if (adSlotsTableEnsured) return;
   await db.exec(
     `CREATE TABLE IF NOT EXISTS ad_slots (id TEXT PRIMARY KEY, placement TEXT NOT NULL, name TEXT NOT NULL, creative_url TEXT, target_url TEXT, active INTEGER NOT NULL DEFAULT 0, starts_at TEXT, ends_at TEXT, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))`
   );
@@ -41,13 +49,40 @@ async function ensureAdSlotsTable(db) {
       if (!String(err.message || err).includes('duplicate column')) throw err;
     }
   }
+  adSlotsTableEnsured = true;
 }
 
+let adEventsTableEnsured = false;
 async function ensureAdEventsTable(db) {
+  if (adEventsTableEnsured) return;
   await db.exec(
     `CREATE TABLE IF NOT EXISTS ad_events (id TEXT PRIMARY KEY, slot_id TEXT NOT NULL REFERENCES ad_slots(id) ON DELETE CASCADE, event_type TEXT NOT NULL CHECK (event_type IN ('impression', 'click')), created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))`
   );
   await db.exec('CREATE INDEX IF NOT EXISTS idx_ad_events_slot ON ad_events(slot_id, event_type, created_at)');
+  adEventsTableEnsured = true;
+}
+
+// Only http(s) links are ever safe to render as an <a href>/<img src> to
+// every visitor — a slot's creativeUrl/targetUrl used to be dead data (see
+// this file's old header comment: "nothing reads these rows to show an ad
+// to anyone"), so nothing validated them. Now that AdSlot.jsx renders them
+// for every rider/driver, a javascript:/data: URI here would be a stored
+// XSS vector reachable by anyone who can write an ad slot (an admin
+// session, or the break-glass ADMIN_TOKEN).
+function isSafeUrl(url) {
+  if (!url) return true;
+  try {
+    return ['http:', 'https:'].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
+function parseRateAmount(rateAmount, fallback) {
+  if (rateAmount === undefined) return fallback;
+  const n = Number(rateAmount);
+  if (!Number.isFinite(n) || n < 0) throw BadRequest('rateAmount must be a non-negative number');
+  return n;
 }
 
 function deserialize(row) {
@@ -71,35 +106,53 @@ function deserialize(row) {
   };
 }
 
-// One estimated-revenue figure per slot, from its own rate_type/rate_amount
-// and its logged ad_events — a flat sponsorship is charged once regardless
-// of volume (so it isn't prorated into "last30"), while cpm/cpc scale with
-// impressions/clicks and so do contribute to the rolling 30-day figure.
-async function slotStats(db, slotId) {
+const EMPTY_STATS = { impressions: 0, impressionsLast30: 0, clicks: 0, clicksLast30: 0 };
+
+// One query for every slot's impression/click counts, rather than one query
+// per slot — this is called from both the admin ad-slots list and the
+// revenue summary (itself nested inside the admin revenue dashboard), so an
+// N+1 here means admin pages slow down linearly with the number of ad slots.
+async function allSlotStats(db) {
   const { results } = await db
     .prepare(
-      `SELECT event_type,
+      `SELECT slot_id, event_type,
               COUNT(*) AS n,
               SUM(CASE WHEN created_at > datetime('now', '-30 days') THEN 1 ELSE 0 END) AS n30
-       FROM ad_events WHERE slot_id = ? GROUP BY event_type`
+       FROM ad_events GROUP BY slot_id, event_type`
     )
-    .bind(slotId)
     .all();
-  const byType = {};
-  for (const row of results) byType[row.event_type] = { total: Number(row.n), last30: Number(row.n30) };
-  return {
-    impressions: byType.impression?.total || 0,
-    impressionsLast30: byType.impression?.last30 || 0,
-    clicks: byType.click?.total || 0,
-    clicksLast30: byType.click?.last30 || 0,
-  };
+  const bySlot = new Map();
+  for (const row of results) {
+    const entry = bySlot.get(row.slot_id) || { ...EMPTY_STATS };
+    if (row.event_type === 'impression') {
+      entry.impressions = Number(row.n);
+      entry.impressionsLast30 = Number(row.n30);
+    } else {
+      entry.clicks = Number(row.n);
+      entry.clicksLast30 = Number(row.n30);
+    }
+    bySlot.set(row.slot_id, entry);
+  }
+  return bySlot;
 }
 
-function estimateRevenue(slot, stats) {
+// A flat sponsorship is charged once regardless of volume, so it isn't
+// prorated by impressions/clicks like cpm/cpc are — but it should still
+// show up in "last30" while it's actually live, rather than reporting $0
+// forever just because flat fees aren't volume-based.
+function estimateRevenue(slot, stats, isLive) {
   const rate = Number(slot.rate_amount || 0);
   if (slot.rate_type === 'cpm') return { total: (stats.impressions / 1000) * rate, last30: (stats.impressionsLast30 / 1000) * rate };
   if (slot.rate_type === 'cpc') return { total: stats.clicks * rate, last30: stats.clicksLast30 * rate };
-  return { total: rate, last30: 0 };
+  return { total: rate, last30: isLive ? rate : 0 };
+}
+
+function isSlotLive(slot) {
+  if (!slot.active) return false;
+  const today = new Date().toISOString().slice(0, 10);
+  if (slot.starts_at && slot.starts_at.slice(0, 10) > today) return false;
+  if (slot.ends_at && slot.ends_at.slice(0, 10) < today) return false;
+  return true;
 }
 
 // Grouped by currency, for the admin revenue summary alongside subscription
@@ -108,10 +161,11 @@ export async function adsRevenueSummary(db) {
   await ensureAdSlotsTable(db);
   await ensureAdEventsTable(db);
   const { results: slots } = await db.prepare('SELECT * FROM ad_slots').all();
+  const statsBySlot = await allSlotStats(db);
   const byCurrency = new Map();
   for (const slot of slots) {
-    const stats = await slotStats(db, slot.id);
-    const revenue = estimateRevenue(slot, stats);
+    const stats = statsBySlot.get(slot.id) || EMPTY_STATS;
+    const revenue = estimateRevenue(slot, stats, isSlotLive(slot));
     const currency = slot.currency || 'KES';
     const agg = byCurrency.get(currency) || { currency, slots: 0, impressions: 0, clicks: 0, total: 0, last30: 0 };
     agg.slots += 1;
@@ -129,18 +183,18 @@ adSlots.get('/', requireAdmin, async (c) => {
   await ensureAdSlotsTable(db);
   await ensureAdEventsTable(db);
   const { results } = await db.prepare('SELECT * FROM ad_slots ORDER BY created_at DESC').all();
-  const adSlotsOut = [];
-  for (const row of results) {
-    const stats = await slotStats(db, row.id);
-    const revenue = estimateRevenue(row, stats);
-    adSlotsOut.push({
+  const statsBySlot = await allSlotStats(db);
+  const adSlotsOut = results.map((row) => {
+    const stats = statsBySlot.get(row.id) || EMPTY_STATS;
+    const revenue = estimateRevenue(row, stats, isSlotLive(row));
+    return {
       ...deserialize(row),
       impressions: stats.impressions,
       clicks: stats.clicks,
       estimatedRevenue: revenue.total,
       estimatedRevenueLast30: revenue.last30,
-    });
-  }
+    };
+  });
   return c.json({ adSlots: adSlotsOut });
 });
 
@@ -158,7 +212,10 @@ adSlots.post('/', requireAdmin, async (c) => {
   const { placement, name, creativeUrl, targetUrl, active, startsAt, endsAt, advertiserName, advertiserEmail, rateAmount, currency } = body;
   if (!placement || !String(placement).trim()) throw BadRequest('placement is required');
   if (!name || !String(name).trim()) throw BadRequest('name is required');
+  if (!isSafeUrl(creativeUrl)) throw BadRequest('creativeUrl must be an http(s) link');
+  if (!isSafeUrl(targetUrl)) throw BadRequest('targetUrl must be an http(s) link');
   const rateType = parseRateType(body.rateType) || 'flat';
+  const rateAmountValue = parseRateAmount(rateAmount, 0);
 
   const id = newId('adSlot');
   await db
@@ -178,7 +235,7 @@ adSlots.post('/', requireAdmin, async (c) => {
       advertiserName || null,
       advertiserEmail || null,
       rateType,
-      Number(rateAmount || 0),
+      rateAmountValue,
       currency || 'KES'
     )
     .run();
@@ -205,7 +262,10 @@ adSlots.put('/:id', requireAdmin, async (c) => {
 
   const body = await c.req.json().catch(() => ({}));
   const { placement, name, creativeUrl, targetUrl, active, startsAt, endsAt, advertiserName, advertiserEmail, rateAmount, currency } = body;
+  if (!isSafeUrl(creativeUrl)) throw BadRequest('creativeUrl must be an http(s) link');
+  if (!isSafeUrl(targetUrl)) throw BadRequest('targetUrl must be an http(s) link');
   const rateType = parseRateType(body.rateType);
+  const rateAmountValue = parseRateAmount(rateAmount, existing.rate_amount);
 
   const next = {
     placement: placement !== undefined ? String(placement).trim() : existing.placement,
@@ -218,7 +278,7 @@ adSlots.put('/:id', requireAdmin, async (c) => {
     advertiser_name: advertiserName !== undefined ? advertiserName : existing.advertiser_name,
     advertiser_email: advertiserEmail !== undefined ? advertiserEmail : existing.advertiser_email,
     rate_type: rateType !== undefined ? rateType : existing.rate_type || 'flat',
-    rate_amount: rateAmount !== undefined ? Number(rateAmount) : existing.rate_amount,
+    rate_amount: rateAmountValue,
     currency: currency !== undefined ? currency : existing.currency || 'KES',
   };
   if (!next.placement) throw BadRequest('placement is required');

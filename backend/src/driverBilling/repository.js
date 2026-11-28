@@ -1,6 +1,7 @@
 import { db } from '../db/connection.js';
 import { newId } from '../utils/ids.js';
 import { recordAuditEvent } from '../governance/auditLog.js';
+import { BadRequest } from '../utils/errors.js';
 
 // Self-serve, paid driver subscriptions ("Genesis Pro Driver") — mirrors
 // worker/src/routes/driverBilling.js. Schema (the commission_rate_pct
@@ -87,7 +88,9 @@ export function listActivePaidPlans() {
 
 export function getActivePlan(planId) {
   ensurePlansSeeded();
-  return db.prepare('SELECT * FROM driver_subscription_plans WHERE id = ? AND active = 1').get(planId);
+  const plan = db.prepare('SELECT * FROM driver_subscription_plans WHERE id = ? AND active = 1').get(planId);
+  if (plan && !PERIOD_MODIFIER[plan.billing_period]) throw BadRequest('This plan has an unsupported billing period');
+  return plan;
 }
 
 export function createSubscriptionPayment({ userId, plan, method }) {

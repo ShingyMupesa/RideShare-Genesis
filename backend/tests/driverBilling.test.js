@@ -136,8 +136,12 @@ describe('Pro Driver billing (subscriptions + commission perk)', () => {
       // against a genuinely cold worker + real D1 — was verified manually
       // against `wrangler dev` with a freshly emptied local D1 table: 15
       // concurrent first requests, exactly 2 plans resulted, every time.)
+      // Only the monthly row — deleting the yearly plan too would leave it
+      // permanently gone for the rest of this file's tests (this process's
+      // DB connection, and this module's seedChecked flag, are both shared
+      // across every test in the file; nothing re-seeds it afterwards).
       const { db } = await import('../src/db/connection.js');
-      db.prepare('DELETE FROM driver_subscription_plans').run();
+      db.prepare("DELETE FROM driver_subscription_plans WHERE id = 'plan_pro_monthly'").run();
       const insert = () =>
         db
           .prepare(
