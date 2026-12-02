@@ -50,6 +50,17 @@ export async function getJourneyById(db, id) {
   return deserialize(row);
 }
 
+// A journey whose departure was more than this long ago is over in practice,
+// even if nobody marked it completed — so it must not be listed as
+// "available right now" or offered as a match. The grace window covers
+// late departures and clock skew.
+export const PAST_JOURNEY_GRACE_MS = 2 * 60 * 60 * 1000;
+
+export function isUpcoming(journey, now = Date.now()) {
+  const departs = Date.parse(journey?.departureTime);
+  return Number.isNaN(departs) || departs >= now - PAST_JOURNEY_GRACE_MS;
+}
+
 export async function listJourneys(db, { type, status = 'active', ownerId } = {}) {
   await DriverVerification.ensureDriverVerificationSchema(db);
   const clauses = [];
@@ -233,7 +244,11 @@ journeys.get('/', optionalAuth, async (c) => {
   const ownerId = mine === 'true' ? authUser.id : undefined;
 
   const results = await listJourneys(c.env.DB, { type, status, ownerId });
-  return c.json({ journeys: results.map((j) => redactIfPrivateRequest(j, authUser?.id)) });
+  // Your own list keeps everything (history included); public active lists
+  // drop journeys that have already departed.
+  const showPast = Boolean(ownerId) || (status && status !== 'active');
+  const visible = showPast ? results : results.filter((j) => isUpcoming(j));
+  return c.json({ journeys: visible.map((j) => redactIfPrivateRequest(j, authUser?.id)) });
 });
 
 // Public, read-only, informational only — no auth required, matching the

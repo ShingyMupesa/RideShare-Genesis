@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import PasswordField from '../components/PasswordField.jsx';
 import { api } from '../services/api.js';
 
 export default function Register() {
-  const { register } = useAuth();
+  const { register, user } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ fullName: '', email: '', password: '', phone: '' });
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -37,6 +37,9 @@ export default function Register() {
       setSubmitting(false);
     }
   }
+
+  // Already signed in: there's no second account to create here.
+  if (user && !submitting) return <Navigate to="/profile" replace />;
 
   return (
     <div className="card" style={{ maxWidth: 420, margin: '0 auto' }}>

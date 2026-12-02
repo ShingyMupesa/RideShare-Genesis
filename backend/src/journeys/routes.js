@@ -104,7 +104,10 @@ router.get(
     const { type, status, mine } = req.query;
     const ownerId = mine === 'true' ? req.user?.id : undefined;
     if (mine === 'true' && !req.user) throw Forbidden('Sign in to view your own journeys');
-    const journeys = Journeys.listJourneys({ type, status, ownerId }).map((j) => redactIfPrivateRequest(j, req.user?.id));
+    const showPast = Boolean(ownerId) || (status && status !== 'active');
+    const journeys = Journeys.listJourneys({ type, status, ownerId })
+      .filter((j) => showPast || Journeys.isUpcoming(j))
+      .map((j) => redactIfPrivateRequest(j, req.user?.id));
     res.json({ journeys });
   })
 );

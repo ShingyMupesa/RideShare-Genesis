@@ -84,7 +84,8 @@ a {
   display: flex;
   gap: 18px;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .navbar__links a,
@@ -151,8 +152,11 @@ a {
 /* Below this width the nav's link list wraps onto several lines, so it
    collapses into a single ☰ toggle that reveals everything — including
    the app-install/share options normally shown separately in the hero —
-   as one dropdown menu. */
-@media (max-width: 860px) {
+   as one dropdown menu. The breakpoint sits at 1120px because a
+   signed-in nav (6 links + name + log out + language) needs ~1100px on
+   one line; at laptop widths below that it used to spill onto a second
+   row and push the page down. */
+@media (max-width: 1120px) {
   .navbar__toggle {
     display: flex;
   }
@@ -217,6 +221,12 @@ a {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
+}
+
+/* The grid gap already spaces cards; the stacked-card margin above made
+   the second card in each row sit 16px lower than the first. */
+.grid-2 > .card + .card {
+  margin-top: 0;
 }
 
 @media (max-width: 720px) {
@@ -354,6 +364,7 @@ textarea:focus {
   border: none;
   font-weight: 600;
   font-size: 0.92rem;
+  text-decoration: none; /* link-styled buttons (<a>/<Link class="btn">) were rendering underlined */
   cursor: pointer;
   transition: transform 0.05s ease, opacity 0.15s ease;
 }
@@ -649,8 +660,8 @@ textarea:focus {
 
 .feedback-toggle {
   position: fixed;
-  bottom: 24px;
-  left: 24px;
+  bottom: 92px;
+  right: 24px;
   width: 56px;
   height: 56px;
   border-radius: 50%;
@@ -665,8 +676,8 @@ textarea:focus {
 
 .feedback-panel {
   position: fixed;
-  bottom: 92px;
-  left: 24px;
+  bottom: 160px;
+  right: 24px;
   width: min(320px, calc(100vw - 32px));
   background: var(--color-surface);
   border-radius: var(--radius-lg);
@@ -801,7 +812,8 @@ textarea:focus {
 
 .footer-note {
   text-align: center;
-  padding: 24px;
+  /* side padding keeps the footer links clear of the floating buttons */
+  padding: 24px 96px;
   color: var(--color-text-muted);
   font-size: 0.8rem;
 }
@@ -958,4 +970,30 @@ textarea:focus {
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--dd-text);
+}
+
+/* Floating buttons on phones: both sit on the right edge (feedback stacked
+   above the assistant) and shrink, so they no longer cover form fields and
+   text on the left of the screen. Panels open above them. */
+@media (max-width: 720px) {
+  .assistant-toggle,
+  .feedback-toggle {
+    width: 44px;
+    height: 44px;
+    font-size: 1.1rem;
+    right: 12px;
+  }
+  .assistant-toggle { bottom: 16px; }
+  .feedback-toggle { bottom: 68px; }
+  .assistant-panel,
+  .feedback-panel {
+    right: 12px;
+    bottom: 120px;
+  }
+  .app-main {
+    padding-bottom: 136px;
+  }
+  .footer-note {
+    padding: 24px 64px 24px 16px;
+  }
 }
