@@ -2,7 +2,6 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { buildTestApp } from './helpers/testApp.js';
-import { isUpcoming, PAST_JOURNEY_GRACE_MS } from '../src/journeys/repository.js';
 
 describe('departed journeys are hidden from public lists', () => {
   let app;
@@ -60,7 +59,10 @@ describe('departed journeys are hidden from public lists', () => {
     assert.ok(labels.includes('Departed yesterday'));
   });
 
-  test('isUpcoming handles the grace boundary and unparseable dates', () => {
+  test('isUpcoming handles the grace boundary and unparseable dates', async () => {
+    // Imported here, after buildTestApp() has pointed the DB at a temp file —
+    // a top-level import would open the default database instead.
+    const { isUpcoming, PAST_JOURNEY_GRACE_MS } = await import('../src/journeys/repository.js');
     const now = Date.now();
     assert.equal(isUpcoming({ departureTime: new Date(now - PAST_JOURNEY_GRACE_MS - 1000).toISOString() }, now), false);
     assert.equal(isUpcoming({ departureTime: new Date(now - PAST_JOURNEY_GRACE_MS + 1000).toISOString() }, now), true);

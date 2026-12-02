@@ -5,6 +5,7 @@ import { answerAssistantQuestion } from './assistant.js';
 import { isAnthropicConfigured } from './anthropicClient.js';
 import { getProfile } from '../users/repository.js';
 import { assistantLimiter } from '../middleware/rateLimit.js';
+import { getSetting } from '../governance/platformSettings.js';
 
 export const router = Router();
 
@@ -23,7 +24,12 @@ router.post(
     const { message } = req.body || {};
     if (!message) throw BadRequest('message is required');
 
-    const context = {};
+    // Same precedence as payments: admin platform setting, then env var.
+    const stored = Number(getSetting('commission_rate_pct'));
+    const commissionPct = Number.isFinite(stored) && getSetting('commission_rate_pct') !== null
+      ? stored
+      : Number(process.env.PLATFORM_COMMISSION_PCT ?? 0);
+    const context = { commissionPct: Number.isFinite(commissionPct) ? commissionPct : 0 };
     if (req.user) {
       const profile = getProfile(req.user.id);
       if (profile) context.decisionDna = profile.decision_dna;

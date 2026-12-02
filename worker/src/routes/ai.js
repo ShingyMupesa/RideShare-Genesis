@@ -18,7 +18,7 @@ ai.post('/assistant', assistantLimiter, optionalAuth, async (c) => {
   const { message } = body;
   if (!message) throw BadRequest('message is required');
 
-  const context = {};
+  const context = { commissionPct: await currentCommissionPct(c.env) };
   if (authUser) {
     const profile = await c.env.DB.prepare('SELECT decision_dna_json FROM profiles WHERE user_id = ?').bind(authUser.id).first();
     if (profile) context.decisionDna = JSON.parse(profile.decision_dna_json);
@@ -27,3 +27,14 @@ ai.post('/assistant', assistantLimiter, optionalAuth, async (c) => {
   const answer = await answerAssistantQuestion(c.env, message, context);
   return c.json(answer);
 });
+
+// The platform commission the assistant quotes: the admin-set platform
+// setting if one is stored, otherwise PLATFORM_COMMISSION_PCT — the same
+// precedence payments use — so the assistant never states a stale rate.
+async function currentCommissionPct(env) {
+  const stored = await env.DB.prepare("SELECT value FROM platform_settings WHERE key = 'commission_rate_pct'")
+    .first()
+    .catch(() => null);
+  const pct = stored && Number.isFinite(Number(stored.value)) ? Number(stored.value) : Number(env.PLATFORM_COMMISSION_PCT ?? 0);
+  return Number.isFinite(pct) ? pct : 0;
+}
