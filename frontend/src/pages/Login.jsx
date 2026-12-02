@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import PasswordField from '../components/PasswordField.jsx';
 
@@ -16,7 +16,7 @@ function safeRedirectPath(path) {
 }
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: '', password: '' });
@@ -35,6 +35,13 @@ export default function Login() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  // Already signed in (e.g. opened /login from a bookmark): skip the form.
+  // Not while submitting, so the redirect to the page they came from below
+  // still wins after a fresh login.
+  if (user && !submitting) {
+    return <Navigate to={safeRedirectPath(location.state?.from?.pathname) || '/my-journeys'} replace />;
   }
 
   return (

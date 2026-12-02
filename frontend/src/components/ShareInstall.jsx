@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 
 const SHARE_TEXT = 'Genesis — a human-centred ridesharing app that explains every match. Give it a try:';
-// Android TWA package id from android/twa-manifest.json — the native mobile app wrapping this PWA.
-const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.ridesharegenesis.app';
+// The Android app (TWA package com.ridesharegenesis.app, see android/twa-manifest.json)
+// is not published on Google Play yet, so linking to its listing sent people
+// to a "not found" page. Set VITE_PLAY_STORE_URL at build time once the
+// listing is live; until then the Play button is hidden and sharing uses the
+// website, which installs as an app straight from the browser.
+const PLAY_STORE_URL = import.meta.env.VITE_PLAY_STORE_URL || '';
 
 function isStandalone() {
   return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -54,7 +58,7 @@ export default function ShareInstall({ variant = 'buttons', onNavigate }) {
   }
 
   async function handleShare() {
-    const url = android ? PLAY_STORE_URL : window.location.origin;
+    const url = android && PLAY_STORE_URL ? PLAY_STORE_URL : window.location.origin;
     if (navigator.share) {
       try {
         await navigator.share({ title: 'RideShare Genesis', text: SHARE_TEXT, url });
@@ -77,7 +81,7 @@ export default function ShareInstall({ variant = 'buttons', onNavigate }) {
   return (
     <div className={isMenu ? 'share-install share-install--menu' : 'share-install'}>
       <div className="share-install__row">
-        {!installed && android && (
+        {!installed && android && PLAY_STORE_URL && (
           <a
             href={PLAY_STORE_URL}
             target="_blank"

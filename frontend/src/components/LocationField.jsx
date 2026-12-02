@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 const PRESETS = [
-  { label: 'Downtown Plaza', lat: -1.2921, lng: 36.8219 },
-  { label: 'Airport Terminal', lat: -1.3192, lng: 36.9278 },
-  { label: 'University Campus', lat: -1.2635, lng: 36.8121 },
-  { label: 'Tech Park', lat: -1.2167, lng: 36.8956 },
+  { label: 'Nairobi CBD', lat: -1.2921, lng: 36.8219 },
+  { label: 'JKIA Airport', lat: -1.3192, lng: 36.9278 },
+  { label: 'Westlands', lat: -1.2635, lng: 36.8121 },
+  { label: 'Thika Road Mall', lat: -1.2167, lng: 36.8956 },
 ];
 
 // Free, keyless geocoding via OpenStreetMap's Nominatim — no API key to

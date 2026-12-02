@@ -1,6 +1,6 @@
 import { haversineKm } from './geo.js';
 import { newId } from './ids.js';
-import { listJourneys, getJourneyById } from '../routes/journeys.js';
+import { listJourneys, getJourneyById, isUpcoming } from '../routes/journeys.js';
 
 const DEFAULT_WEIGHTS = { proximity: 0.32, timing: 0.28, price: 0.13, preferences: 0.13, reliability: 0.06, environmental: 0.08 };
 const MAX_DETOUR_KM = 8;
@@ -133,7 +133,7 @@ export async function generateMatchesForJourney(db, requestJourney, { limit = 5 
   const weights = profileRow ? JSON.parse(profileRow.decision_dna_json).weights : DEFAULT_WEIGHTS;
 
   const candidates = (await listJourneys(db, { type: 'offer', status: 'active' })).filter(
-    (offer) => offer.ownerId !== requestJourney.ownerId && offer.seatsAvailable > 0
+    (offer) => offer.ownerId !== requestJourney.ownerId && offer.seatsAvailable > 0 && isUpcoming(offer)
   );
 
   const scoredAll = await Promise.all(

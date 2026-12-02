@@ -1,7 +1,7 @@
 import { db } from '../db/connection.js';
 import { newId } from '../utils/ids.js';
 import { haversineKm } from '../utils/geo.js';
-import { listJourneys, getJourneyById } from '../journeys/repository.js';
+import { listJourneys, getJourneyById, isUpcoming } from '../journeys/repository.js';
 import { getProfile } from '../users/repository.js';
 
 const DEFAULT_WEIGHTS = {
@@ -165,7 +165,7 @@ export function generateMatchesForJourney(requestJourney, { limit = 5 } = {}) {
   const weights = profile?.decision_dna?.weights || DEFAULT_WEIGHTS;
 
   const candidates = listJourneys({ type: 'offer', status: 'active' }).filter(
-    (offer) => offer.ownerId !== requestJourney.ownerId && offer.seatsAvailable > 0
+    (offer) => offer.ownerId !== requestJourney.ownerId && offer.seatsAvailable > 0 && isUpcoming(offer)
   );
 
   const scored = candidates
