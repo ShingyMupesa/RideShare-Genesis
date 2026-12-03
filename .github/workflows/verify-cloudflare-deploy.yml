@@ -1,0 +1,84 @@
+name: Verify Cloudflare Deploy
+
+# Cloudflare Workers Builds (the Git-integrated CI/CD described in
+# worker/README.md) is supposed to deploy automatically on every push to
+# `main`. Twice now (commit 340b7f3 on 2026-11-25, commit 7e56945 on
+# 2026-12-02) that silently didn't happen: GitHub's own checks ran fine
+# within seconds, proving the push event was delivered, but Cloudflare's
+# GitHub App never created its "Workers Builds: rideshare-genesis" check at
+# all — not failed, not pending, just absent. Both misses were PRs merged
+# through the GitHub REST API (`gh api .../pulls/{n}/merge`, the workaround
+# this org's Claude sessions use since GraphQL is refused to them); every
+# commit pushed directly from a local git client built fine. The only sign
+# either time was the live site quietly serving a stale bundle until someone
+# noticed and pushed an empty "retrigger" commit.
+#
+# This replaces "someone notices" with an automated check: after a push to
+# main, wait for Cloudflare to register a check run, and if it never shows
+# up, push one no-op commit to nudge it — the same fix that worked by hand
+# both times before.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  verify-deploy:
+    runs-on: ubuntu-latest
+    # Never re-run this on the retrigger commit's own push — otherwise a
+    # Cloudflare outage that outlasts the poll below would have this retrigger
+    # itself, forever. One automatic nudge per real push, no retry storm.
+    if: ${{ !contains(github.event.head_commit.message, '[cf-retrigger]') }}
+    steps:
+      - name: Poll for the Cloudflare Workers Build check
+        id: poll
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          # Cloudflare's check run usually appears within a minute of the
+          # webhook firing (it shows up queued long before the build itself
+          # finishes) — poll for up to 3 minutes rather than one long sleep,
+          # so a normal push resolves this job quickly.
+          for i in $(seq 1 9); do
+            count=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs" \
+              --jq '[.check_runs[] | select(.app.name == "Cloudflare Workers and Pages")] | length')
+            if [ "$count" -gt 0 ]; then
+              echo "Cloudflare picked up ${SHA} (attempt $i)."
+              echo "found=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "No Cloudflare Workers Build check appeared on ${SHA} after 3 minutes."
+          echo "found=false" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout main
+        if: steps.poll.outputs.found == 'false'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Push an empty retrigger commit
+        if: steps.poll.outputs.found == 'false'
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "Retrigger Cloudflare Workers Build for ${SHA}
+
+          No Cloudflare Workers Build check appeared on ${SHA} within 3
+          minutes of the push, even though GitHub delivered it fine (this
+          workflow's own run proves that). This is an automated, one-shot
+          nudge — see .github/workflows/verify-cloudflare-deploy.yml for
+          why it exists. It does not retry again if this push also goes
+          unnoticed, to avoid retriggering forever during a real Cloudflare
+          outage; check the Cloudflare dashboard directly if so.
+
+          [cf-retrigger]"
+          git push origin main
