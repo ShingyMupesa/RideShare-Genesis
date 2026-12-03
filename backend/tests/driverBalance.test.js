@@ -50,6 +50,16 @@ describe('Driver prepaid balance (cash commission collection)', () => {
 
     ({ app, cleanup } = await buildTestApp());
 
+    // This suite is about what happens once commission applies — the
+    // grace period itself (a new driver's first rides being free) is a
+    // separate concern with its own describe block below, using the real
+    // defaults. Disabling it here keeps these tests' original intent:
+    // "once a ride is actually charged, does debit/blocking/admin-adjust
+    // work correctly".
+    const { setSetting } = await import('../src/governance/platformSettings.js');
+    setSetting('driver_grace_free_rides', '0');
+    setSetting('driver_grace_days', '0');
+
     const driver = await request(app).post('/api/users/register').send({
       email: 'balance-driver@example.com',
       password: 'supersecret1',
@@ -272,5 +282,137 @@ describe('Driver prepaid balance (cash commission collection)', () => {
       const after = await request(app).get('/api/driver-balance/me').set('Authorization', `Bearer ${driverToken}`);
       assert.ok(after.body.entries.some((e) => e.entryType === 'admin_adjustment' && e.note === 'Goodwill credit'));
     });
+  });
+});
+
+describe('Commission-free grace period for new drivers', () => {
+  let app;
+  let cleanup;
+  let driverToken;
+  let driverId;
+  let riderToken;
+  let journeyId;
+
+  before(async () => {
+    process.env.PLATFORM_COMMISSION_PCT = '10';
+    ({ app, cleanup } = await buildTestApp());
+    // Explicit, not relying on "nothing stored = default": the db module's
+    // singleton (see db/connection.js) binds to its file at first import in
+    // this process, so a second buildTestApp() call in the same file isn't
+    // guaranteed a genuinely isolated settings table the way a fresh
+    // process would be — the earlier describe block above may have left
+    // grace explicitly disabled in whatever table this ends up sharing.
+    const { setSetting } = await import('../src/governance/platformSettings.js');
+    setSetting('driver_grace_free_rides', '5');
+    setSetting('driver_grace_days', '7');
+
+    const driver = await request(app).post('/api/users/register').send({
+      email: 'grace-driver@example.com',
+      password: 'supersecret1',
+      fullName: 'Grace Driver',
+      acceptedTerms: true,
+    });
+    driverToken = driver.body.token;
+    driverId = driver.body.user.id;
+
+    const rider = await request(app).post('/api/users/register').send({
+      email: 'grace-rider@example.com',
+      password: 'supersecret1',
+      fullName: 'Grace Rider',
+      acceptedTerms: true,
+    });
+    riderToken = rider.body.token;
+
+    const journeyRes = await request(app)
+      .post('/api/journeys')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        type: 'offer',
+        origin: { label: 'Origin', lat: 0, lng: 0 },
+        destination: { label: 'Dest', lat: 1, lng: 1 },
+        departureTime: new Date(Date.now() + 3600_000).toISOString(),
+        seats: 10,
+        pricePerSeat: 100,
+        currency: 'KES',
+      });
+    journeyId = journeyRes.body.journey.id;
+  });
+
+  after(() => cleanup());
+
+  async function bookAndPayCash() {
+    const bookingRes = await request(app).post('/api/bookings').set('Authorization', `Bearer ${riderToken}`).send({ journeyId, seats: 1 });
+    const bookingId = bookingRes.body.booking.id;
+    const payRes = await request(app).post('/api/payments').set('Authorization', `Bearer ${riderToken}`).send({ bookingId, method: 'cash' });
+    return payRes.body.payment;
+  }
+
+  test('the first 5 cash rides are commission-free, with no debit to the balance', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      const payment = await bookAndPayCash();
+      assert.equal(Number(payment.commission_rate), 0, `ride ${i + 1} should be commission-free`);
+      assert.equal(Number(payment.commission_amount), 0);
+    }
+    const me = await request(app).get('/api/driver-balance/me').set('Authorization', `Bearer ${driverToken}`);
+    assert.equal(me.body.balances.length, 0, 'no debit ever happened, so no balance row exists yet');
+    assert.deepEqual(
+      me.body.entries.filter((e) => e.entryType === 'commission_debit'),
+      []
+    );
+  });
+
+  test('the 6th ride resumes normal commission once the free-ride count is used up', async () => {
+    const payment = await bookAndPayCash();
+    assert.equal(Number(payment.commission_rate), 0.1);
+    assert.equal(Number(payment.commission_amount), 10); // 10% of 100
+
+    const me = await request(app).get('/api/driver-balance/me').set('Authorization', `Bearer ${driverToken}`);
+    assert.equal(me.body.balances.find((b) => b.currency === 'KES').balance, -10);
+    assert.equal(me.body.grace.active, false);
+    assert.equal(me.body.grace.ridesRemaining, 0);
+  });
+
+  test('"whichever comes first": the days limit can end the grace period even with free rides still unused', async () => {
+    // A second driver who has only used 1 of their 5 free rides, but whose
+    // first (and only) ride happened "8 days ago" — past the 7-day limit.
+    const driver2 = await request(app).post('/api/users/register').send({
+      email: 'grace-driver-2@example.com',
+      password: 'supersecret1',
+      fullName: 'Grace Driver 2',
+      acceptedTerms: true,
+    });
+    const driver2Token = driver2.body.token;
+    const journey2Res = await request(app)
+      .post('/api/journeys')
+      .set('Authorization', `Bearer ${driver2Token}`)
+      .send({
+        type: 'offer',
+        origin: { label: 'Origin', lat: 0, lng: 0 },
+        destination: { label: 'Dest', lat: 1, lng: 1 },
+        departureTime: new Date(Date.now() + 3600_000).toISOString(),
+        seats: 1,
+        pricePerSeat: 100,
+        currency: 'KES',
+      });
+    const journey2Id = journey2Res.body.journey.id;
+
+    const bookingRes = await request(app).post('/api/bookings').set('Authorization', `Bearer ${riderToken}`).send({ journeyId: journey2Id, seats: 1 });
+    const bookingId = bookingRes.body.booking.id;
+    const firstPay = await request(app).post('/api/payments').set('Authorization', `Bearer ${riderToken}`).send({ bookingId, method: 'cash' });
+    assert.equal(Number(firstPay.body.payment.commission_rate), 0, 'ride 1 of 5 is still within the free-ride count');
+
+    const { db } = await import('../src/db/connection.js');
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 3600_000).toISOString();
+    db.prepare("UPDATE payments SET created_at = ? WHERE id = ?").run(eightDaysAgo, firstPay.body.payment.id);
+
+    const me = await request(app).get('/api/driver-balance/me').set('Authorization', `Bearer ${driver2Token}`);
+    assert.equal(me.body.grace.active, false, 'grace should be over on days alone, even with 4 free rides technically still unused');
+
+    const secondBookingRes = await request(app).post('/api/bookings').set('Authorization', `Bearer ${riderToken}`).send({ journeyId: journey2Id, seats: 1 });
+    const secondPay = await request(app)
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${riderToken}`)
+      .send({ bookingId: secondBookingRes.body.booking.id, method: 'cash' });
+    assert.equal(Number(secondPay.body.payment.commission_rate), 0.1, 'commission applies again now that the days limit has passed');
   });
 });

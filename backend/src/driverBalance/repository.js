@@ -21,6 +21,49 @@ function applyBalanceDelta({ userId, currency, amount, entryType, bookingId = nu
   ).run(newId('balanceEntry'), userId, currency, amount, entryType, bookingId, note);
 }
 
+// A new driver's first rides are commission-free — a reason to come back,
+// not a reason to bail on day one. Grace ends at whichever comes first:
+// driver_grace_free_rides completed rides, or driver_grace_days since the
+// *first* one (so an inactive driver doesn't burn days doing nothing — the
+// clock starts when they actually start earning). Mirrors
+// worker/src/routes/driverBalance.js's getGraceStatus exactly. Called from
+// payments/routes.js's commissionRateForBooking, which returns 0% whenever
+// this is true — so the existing cash-debit code (`commission_amount > 0`)
+// already no-ops for a grace-period ride with no changes needed there.
+export function getGraceStatus(driverUserId) {
+  // getSetting returns null, not undefined, when nothing is stored — and
+  // Number(null) is 0, which Number.isFinite happily accepts, so a bare
+  // `Number.isFinite(Number(stored)) ? ... : fallback` silently picks 0
+  // over the intended fallback. Must check `stored !== null` first.
+  const storedRides = getSetting('driver_grace_free_rides');
+  const freeRides = storedRides !== null && Number.isFinite(Number(storedRides)) ? Number(storedRides) : 5;
+  const storedDays = getSetting('driver_grace_days');
+  const graceDays = storedDays !== null && Number.isFinite(Number(storedDays)) ? Number(storedDays) : 7;
+
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS rideCount, MIN(p.created_at) AS firstRideAt
+       FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN journeys j ON j.id = b.journey_id
+       WHERE j.owner_id = ? AND p.status = 'CAPTURED'`
+    )
+    .get(driverUserId);
+
+  const ridesUsed = Number(row?.rideCount || 0);
+  const daysUsed = row?.firstRideAt ? (Date.now() - Date.parse(row.firstRideAt.replace(' ', 'T') + 'Z')) / 86400000 : 0;
+  const active = ridesUsed < freeRides && daysUsed < graceDays;
+  return {
+    active,
+    freeRides,
+    graceDays,
+    ridesRemaining: Math.max(0, freeRides - ridesUsed),
+    daysRemaining: Math.max(0, Math.ceil(graceDays - daysUsed)),
+  };
+}
+
+export function isDriverInGracePeriod(driverUserId) {
+  return getGraceStatus(driverUserId).active;
+}
+
 // Called from payments/routes.js when a cash payment is captured.
 export function debitForCashCommission({ driverUserId, currency, amount, bookingId }) {
   if (!driverUserId || !(amount > 0)) return;
@@ -30,7 +73,7 @@ export function debitForCashCommission({ driverUserId, currency, amount, booking
 // Called from journeys/routes.js before accepting a new offer posting.
 export function isDriverBlocked(userId) {
   const stored = getSetting('driver_balance_block_threshold');
-  const threshold = Number.isFinite(Number(stored)) ? Number(stored) : 0;
+  const threshold = stored !== null && Number.isFinite(Number(stored)) ? Number(stored) : 0;
   const rows = db.prepare('SELECT currency, balance FROM driver_balances WHERE user_id = ?').all(userId);
   const over = rows.find((r) => Number(r.balance) < threshold);
   if (!over) return { blocked: false, threshold };

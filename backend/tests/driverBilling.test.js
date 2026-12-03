@@ -54,6 +54,14 @@ describe('Pro Driver billing (subscriptions + commission perk)', () => {
 
     ({ app, cleanup } = await buildTestApp());
 
+    // Not what this suite is about — a new driver's free-rides grace
+    // period (see driverBalance/repository.js) would otherwise give the
+    // driver registered below 0% commission on their first few rides,
+    // which is exactly what the tests just below assert *isn't* the case.
+    const { setSetting } = await import('../src/governance/platformSettings.js');
+    setSetting('driver_grace_free_rides', '0');
+    setSetting('driver_grace_days', '0');
+
     const driver = await request(app).post('/api/users/register').send({
       email: 'pro-driver@example.com',
       password: 'supersecret1',

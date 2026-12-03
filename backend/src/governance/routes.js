@@ -20,6 +20,8 @@ const PLATFORM_SETTINGS = {
   payout_threshold_amount: { fallback: () => '0' },
   payout_threshold_currency: { fallback: () => '' },
   driver_balance_block_threshold: { fallback: () => '0' },
+  driver_grace_free_rides: { fallback: () => '5' },
+  driver_grace_days: { fallback: () => '7' },
 };
 const PLATFORM_SETTINGS_KEYS = Object.keys(PLATFORM_SETTINGS);
 

@@ -14,6 +14,8 @@ const SETTING_META = {
   payout_threshold_amount: { label: 'Payout threshold (amount)', help: 'Minimum driver balance before a payout is triggered, in payout_threshold_currency. 0 = unenforced.' },
   payout_threshold_currency: { label: 'Payout threshold (currency)', help: '3-letter currency code the payout threshold amount is denominated in.' },
   driver_balance_block_threshold: { label: 'Driver balance block threshold', help: 'A driver whose prepaid balance (see Driver Balances screen) drops below this number is blocked from posting new trips until they top up. 0 = blocked once negative; a negative number gives a small grace buffer.' },
+  driver_grace_free_rides: { label: 'Free rides (grace period)', help: 'A new driver pays 0% commission on their first this-many completed rides.' },
+  driver_grace_days: { label: 'Free period (days)', help: 'A new driver pays 0% commission for this many days after their first ride, even if they have not used all their free rides yet. Grace ends at whichever of the two limits comes first.' },
 };
 const SETTING_KEYS = Object.keys(SETTING_META);
 

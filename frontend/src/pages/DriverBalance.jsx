@@ -144,6 +144,13 @@ export default function DriverBalance() {
         this balance instead of being taken out of a payment. Top up here to keep posting trips.
       </p>
 
+      {data.grace?.active && (
+        <div className="alert alert-success">
+          🎉 You're in your free-rides period: <strong>{data.grace.ridesRemaining} free ride{data.grace.ridesRemaining === 1 ? '' : 's'}</strong>{' '}
+          or <strong>{data.grace.daysRemaining} day{data.grace.daysRemaining === 1 ? '' : 's'}</strong> left, whichever comes first — 0% commission,
+          you keep every shilling.
+        </div>
+      )}
       {data.blocked && (
         <div className="alert alert-error">
           Your balance is below {kesBalance?.currency || 'KES'} {data.threshold} — top up now to keep posting new trips.

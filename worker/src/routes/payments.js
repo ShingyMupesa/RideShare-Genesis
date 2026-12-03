@@ -10,7 +10,7 @@ import { initiateStkPush, queryStkPushStatus, parseCallbackMetadata } from '../l
 import { mpesaLimiter } from '../lib/rateLimit.js';
 import { ensurePlatformSettingsTable, getSetting } from '../lib/platformSettings.js';
 import { subscriberCommissionPct } from './driverBilling.js';
-import { debitForCashCommission } from './driverBalance.js';
+import { debitForCashCommission, isDriverInGracePeriod } from './driverBalance.js';
 
 export const payments = new Hono();
 
@@ -80,6 +80,10 @@ async function commissionRateForBooking(db, env, booking) {
   const platformRate = await commissionRateFromSettings(db, env);
   if (platformRate === 0) return 0;
   const journey = await db.prepare('SELECT owner_id FROM journeys WHERE id = ?').bind(booking.journeyId).first();
+  // A new driver's first rides are free of commission entirely — the floor
+  // under even a Pro Driver's discounted rate (see driverBalance.js for
+  // exactly when this ends).
+  if (journey?.owner_id && (await isDriverInGracePeriod(db, journey.owner_id))) return 0;
   const planPct = await subscriberCommissionPct(db, journey?.owner_id);
   if (planPct === null || !Number.isFinite(planPct)) return platformRate;
   return Math.min(platformRate, Math.max(planPct, 0) / 100);

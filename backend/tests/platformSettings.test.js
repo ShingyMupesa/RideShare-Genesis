@@ -13,6 +13,14 @@ describe('platform settings', () => {
     process.env.PLATFORM_COMMISSION_PCT = '7';
     ({ app, cleanup } = await buildTestApp());
 
+    // Not what this suite is about — a new driver's free-rides grace
+    // period (see driverBalance/repository.js) would otherwise give 0%
+    // commission on the driver's first rides below, which is exactly what
+    // the commission-rate test further down asserts *isn't* the case.
+    const { setSetting } = await import('../src/governance/platformSettings.js');
+    setSetting('driver_grace_free_rides', '0');
+    setSetting('driver_grace_days', '0');
+
     const admin = await request(app).post('/api/users/register').send({
       email: 'settings-admin@example.com',
       password: 'supersecret1',

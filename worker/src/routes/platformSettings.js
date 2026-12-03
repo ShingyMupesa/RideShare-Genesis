@@ -23,6 +23,11 @@ const SETTINGS = {
   // offer journeys until they top up. 0 = blocked once genuinely negative;
   // a negative number gives drivers a small grace buffer before blocking.
   driver_balance_block_threshold: { fallback: () => '0' },
+  // A new driver's first rides are commission-free (see
+  // driverBalance.js's getGraceStatus) — ends at whichever of these two
+  // comes first.
+  driver_grace_free_rides: { fallback: () => '5' },
+  driver_grace_days: { fallback: () => '7' },
 };
 
 const ALLOWED_KEYS = Object.keys(SETTINGS);

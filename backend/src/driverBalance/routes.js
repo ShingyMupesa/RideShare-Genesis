@@ -54,10 +54,12 @@ router.get(
     const balances = Balance.getBalances(req.user.id);
     const entries = Balance.getRecentEntries(req.user.id);
     const status = Balance.isDriverBlocked(req.user.id);
+    const grace = Balance.getGraceStatus(req.user.id);
     res.json({
       balances: balances.map((b) => ({ currency: b.currency, balance: Number(b.balance) })),
       blocked: status.blocked,
       threshold: status.threshold,
+      grace,
       entries: entries.map((e) => ({
         id: e.id,
         currency: e.currency,

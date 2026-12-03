@@ -11,7 +11,7 @@ import { mpesaLimiter } from '../middleware/rateLimit.js';
 import { getSetting } from '../governance/platformSettings.js';
 import { subscriberCommissionPct } from '../driverBilling/repository.js';
 import { getJourneyById } from '../journeys/repository.js';
-import { debitForCashCommission } from '../driverBalance/repository.js';
+import { debitForCashCommission, isDriverInGracePeriod } from '../driverBalance/repository.js';
 
 export const router = Router();
 
@@ -62,6 +62,10 @@ function commissionRateForBooking(booking) {
   const platformRate = commissionRateFromSettings();
   if (platformRate === 0) return 0;
   const journey = getJourneyById(booking.journeyId);
+  // A new driver's first rides are free of commission entirely — the
+  // floor under even a Pro Driver's discounted rate (see
+  // driverBalance/repository.js for exactly when this ends).
+  if (journey?.ownerId && isDriverInGracePeriod(journey.ownerId)) return 0;
   const planPct = subscriberCommissionPct(journey?.ownerId);
   if (planPct === null || !Number.isFinite(planPct)) return platformRate;
   return Math.min(platformRate, Math.max(planPct, 0) / 100);
