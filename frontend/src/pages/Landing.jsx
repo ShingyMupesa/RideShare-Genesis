@@ -8,8 +8,10 @@ import { whatsAppShareUrl } from '../utils/whatsapp.js';
 // Audience landing pages: /matatu, /taxi, /ride. Page-specific link
 // previews for these URLs are injected server-side (worker/src/routes/
 // landingMeta.js). Every claim here must stay true to what the app does
-// today: 10% commission (5% on Pro), free to join, drivers set their
-// fares, verified-driver badge, SOS safety centre, English + Swahili.
+// today: 10% commission (5% on Pro) after a new driver's first 5 rides or
+// 7 days (whichever comes first, 0% until then — see driverBalance.js),
+// free to join, drivers set their fares, verified-driver badge, SOS
+// safety centre, English + Swahili.
 
 const CONTENT = {
   matatu: {
@@ -19,7 +21,8 @@ const CONTENT = {
       body: 'Return trips and off-peak runs often leave seats empty. Post your route on Genesis and riders going your way book a seat ahead of time.',
       points: [
         ['💺', 'Fill empty seats', 'Post a trip in a minute: route, time, seats and your fare. Riders going the same way find you.'],
-        ['💰', 'You keep 90%', 'Genesis takes 10%. With Pro Driver it is only 5%. No fee to join, no fee to post.'],
+        ['🎉', 'Your first 5 rides are free', 'No commission on your first 5 rides or your first 7 days — whichever comes first. Keep 100% while you try it out.'],
+        ['💰', 'After that, you keep 90%', 'Genesis takes 10%. With Pro Driver it is only 5%. No fee to join, no fee to post.'],
         ['✅', 'Get the verified badge', 'Upload your licence and insurance once. Verified drivers stand out to riders.'],
         ['🛡️', 'Safety built in', 'One-tap SOS, incident reports and a trusted contact on every trip.'],
       ],
@@ -27,7 +30,7 @@ const CONTENT = {
       cta: 'Join free as a driver',
       ctaSecondary: 'Post a trip',
       share: 'Share with other drivers on WhatsApp',
-      shareText: 'Matatu drivers: fill empty seats on Genesis and keep 90% of every fare. Free to join:',
+      shareText: 'Matatu drivers: fill empty seats on Genesis — your first 5 rides are commission-free. Free to join:',
       note: 'You must hold a valid driving licence (and PSV licence where required) and insurance for the vehicle you drive.',
     },
     sw: {
@@ -36,7 +39,8 @@ const CONTENT = {
       body: 'Safari za kurudi na saa zisizo na abiria wengi huacha viti wazi. Weka njia yako kwenye Genesis na abiria wanaoelekea huko wahifadhi kiti mapema.',
       points: [
         ['💺', 'Jaza viti wazi', 'Weka safari kwa dakika moja: njia, saa, viti na nauli yako. Abiria wanaoenda njia hiyo wanakupata.'],
-        ['💰', 'Unabaki na 90%', 'Genesis inachukua 10%. Ukiwa Pro Driver ni 5% tu. Hakuna ada ya kujiunga wala ya kuweka safari.'],
+        ['🎉', 'Safari zako 5 za kwanza ni bure', 'Hakuna kodi kwa safari zako 5 za kwanza au siku zako 7 za kwanza — lolote litakalofika kwanza. Baki na 100% ukijaribu.'],
+        ['💰', 'Baadaye, unabaki na 90%', 'Genesis inachukua 10%. Ukiwa Pro Driver ni 5% tu. Hakuna ada ya kujiunga wala ya kuweka safari.'],
         ['✅', 'Pata beji ya kuthibitishwa', 'Pakia leseni na bima mara moja. Madereva waliothibitishwa wanaonekana zaidi kwa abiria.'],
         ['🛡️', 'Usalama ndani yake', 'SOS kwa mguso mmoja, ripoti za matukio na mtu wa kuaminika kwa kila safari.'],
       ],
@@ -44,7 +48,7 @@ const CONTENT = {
       cta: 'Jiunge bure kama dereva',
       ctaSecondary: 'Weka safari',
       share: 'Shiriki na madereva wengine kwa WhatsApp',
-      shareText: 'Madereva wa matatu: jazeni viti wazi kwenye Genesis na mbaki na 90% ya kila nauli. Kujiunga ni bure:',
+      shareText: 'Madereva wa matatu: jazeni viti wazi kwenye Genesis — safari zenu 5 za kwanza hazina kodi. Kujiunga ni bure:',
       note: 'Lazima uwe na leseni halali ya kuendesha (na leseni ya PSV inapohitajika) na bima ya gari unaloendesha.',
     },
   },
@@ -55,7 +59,8 @@ const CONTENT = {
       body: 'JKIA, Wilson, Moi International Mombasa, Kisumu, Eldoret and every town rank. Post your trips and riders going your way book you ahead, at the fare you set.',
       points: [
         ['✈️', 'Airport runs, pre-booked', 'Post your airport trips and return legs so you are not waiting empty at the rank.'],
-        ['💰', 'Your fare, 90% to you', 'You set the price. Genesis takes 10%, or 5% with Pro Driver.'],
+        ['🎉', 'Your first 5 rides are free', 'No commission on your first 5 rides or your first 7 days — whichever comes first.'],
+        ['💰', 'After that, your fare, 90% to you', 'You set the price. Genesis takes 10%, or 5% with Pro Driver.'],
         ['✅', 'Verified-driver badge', 'Riders, tourists and business travellers look for verified drivers.'],
         ['💬', 'Message riders directly', 'Agree pickup points in the app before the trip, in English or Swahili.'],
       ],
@@ -63,7 +68,7 @@ const CONTENT = {
       cta: 'Join free as a driver',
       ctaSecondary: 'Post a trip',
       share: 'Share with other taxi drivers on WhatsApp',
-      shareText: 'Taxi drivers: get pre-booked airport and town rides on Genesis, set your own fare and keep 90%. Free to join:',
+      shareText: 'Taxi drivers: get pre-booked airport and town rides on Genesis — your first 5 rides are commission-free. Free to join:',
       note: 'You must hold a valid driving licence (and PSV licence where required) and insurance for the vehicle you drive. Follow airport and county rules for pickups.',
     },
     sw: {
@@ -72,7 +77,8 @@ const CONTENT = {
       body: 'JKIA, Wilson, Moi International Mombasa, Kisumu, Eldoret na kila stendi ya mji. Weka safari zako na abiria wanaoelekea huko wakuhifadhi mapema, kwa nauli unayoweka.',
       points: [
         ['✈️', 'Safari za uwanja wa ndege', 'Weka safari za uwanja na za kurudi ili usisubiri stendi bila mteja.'],
-        ['💰', 'Nauli yako, 90% kwako', 'Wewe unaweka bei. Genesis inachukua 10%, au 5% ukiwa Pro Driver.'],
+        ['🎉', 'Safari zako 5 za kwanza ni bure', 'Hakuna kodi kwa safari zako 5 za kwanza au siku zako 7 za kwanza — lolote litakalofika kwanza.'],
+        ['💰', 'Baadaye, nauli yako, 90% kwako', 'Wewe unaweka bei. Genesis inachukua 10%, au 5% ukiwa Pro Driver.'],
         ['✅', 'Beji ya dereva aliyethibitishwa', 'Abiria, watalii na wasafiri wa biashara hutafuta madereva waliothibitishwa.'],
         ['💬', 'Ongea na abiria moja kwa moja', 'Kubalianeni mahali pa kuchukuliwa kabla ya safari, kwa Kiingereza au Kiswahili.'],
       ],
@@ -80,7 +86,7 @@ const CONTENT = {
       cta: 'Jiunge bure kama dereva',
       ctaSecondary: 'Weka safari',
       share: 'Shiriki na madereva wa teksi kwa WhatsApp',
-      shareText: 'Madereva wa teksi: pateni safari za uwanja wa ndege na mjini zilizohifadhiwa mapema kwenye Genesis, wekeni nauli yenu na mbaki na 90%. Ni bure:',
+      shareText: 'Madereva wa teksi: pateni safari za uwanja wa ndege na mjini zilizohifadhiwa mapema kwenye Genesis — safari zenu 5 za kwanza hazina kodi. Ni bure:',
       note: 'Lazima uwe na leseni halali ya kuendesha (na leseni ya PSV inapohitajika) na bima ya gari. Fuata sheria za uwanja na kaunti kuhusu kuchukua abiria.',
     },
   },
