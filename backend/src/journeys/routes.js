@@ -8,6 +8,7 @@ import * as DriverVerification from '../driverVerification/repository.js';
 import { estimateDemand } from './surge.js';
 import { db } from '../db/connection.js';
 import { recordFunnelEvent } from '../tracking/funnelEvents.js';
+import { isDriverBlocked } from '../driverBalance/repository.js';
 
 const VERIFICATION_MESSAGES = {
   unverified: 'Complete driver verification before posting a journey. Add your details on your profile — an admin will review them shortly.',
@@ -61,6 +62,22 @@ router.post(
       const status = DriverVerification.getStatus(req.user.id)?.status || 'unverified';
       if (status !== 'verified') {
         throw new ApiError(403, 'DRIVER_VERIFICATION_REQUIRED', VERIFICATION_MESSAGES[status] || VERIFICATION_MESSAGES.unverified, { status });
+      }
+    }
+
+    // Cash rides debit the driver's prepaid balance for commission owed
+    // (see driverBalance/) since cash never touches the platform the way
+    // a real Stripe/M-Pesa capture would. A driver below the
+    // admin-configurable threshold can't post new offers until they top up.
+    if (req.body.type === 'offer') {
+      const balanceStatus = isDriverBlocked(req.user.id);
+      if (balanceStatus.blocked) {
+        throw new ApiError(
+          402,
+          'DRIVER_BALANCE_NEGATIVE',
+          `Your driver balance is ${balanceStatus.currency} ${balanceStatus.balance} — top up to at least ${balanceStatus.currency} ${balanceStatus.threshold} before posting a new trip.`,
+          { currency: balanceStatus.currency, balance: balanceStatus.balance, threshold: balanceStatus.threshold }
+        );
       }
     }
 

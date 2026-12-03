@@ -84,7 +84,7 @@ export function script() {
       }
       if (canSee('disputes')) { loadFeedback(token); loadDisputes(token); }
       if (canSee('driverVerification')) loadDriverVerification(token);
-      if (canSee('monetisation')) { loadMonetisation(token); loadAdSlots(token); loadInsurancePartners(token); loadPayments(token); }
+      if (canSee('monetisation')) { loadMonetisation(token); loadAdSlots(token); loadInsurancePartners(token); loadPayments(token); loadDriverBalances(token); }
       if (canSee('config')) loadConfig(token);
       if (canSee('users')) { loadUsers(token); loadDrivers(token); loadPassengers(token); loadRides(token); }
       if (canSee('adminTeam') && firstLoad) loadAdminTeam(token);

@@ -97,6 +97,7 @@ export function script() {
     payments: 'Payments',
     monetisation: 'Subscriptions',
     adSlots: 'Ad Slots',
+    driverBalances: 'Driver Balances',
     insurancePartners: 'Insurance Partners',
     systemLogs: 'System Logs',
     goToMarket: 'Go-to-market',

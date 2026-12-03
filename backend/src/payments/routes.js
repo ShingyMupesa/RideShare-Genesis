@@ -11,6 +11,7 @@ import { mpesaLimiter } from '../middleware/rateLimit.js';
 import { getSetting } from '../governance/platformSettings.js';
 import { subscriberCommissionPct } from '../driverBilling/repository.js';
 import { getJourneyById } from '../journeys/repository.js';
+import { debitForCashCommission } from '../driverBalance/repository.js';
 
 export const router = Router();
 
@@ -115,6 +116,16 @@ router.post(
     Payments.updatePaymentStatus(payment.id, 'AUTHORIZED', authResult.reference);
     const captureResult = await provider.capture({ amount: booking.totalPrice, currency: booking.currency });
     const captured = Payments.updatePaymentStatus(payment.id, captureResult.status, captureResult.reference);
+
+    // Cash never touches the platform, so there's nothing to take the
+    // commission *from* the way a real Stripe/M-Pesa capture would be —
+    // debit the driver's prepaid balance instead (see driverBalance/).
+    if (method === 'cash' && captured.status === 'CAPTURED' && captured.commission_amount > 0) {
+      const journey = getJourneyById(booking.journeyId);
+      if (journey?.ownerId) {
+        debitForCashCommission({ driverUserId: journey.ownerId, currency: booking.currency, amount: captured.commission_amount, bookingId });
+      }
+    }
 
     recordAuditEvent({
       actorId: req.user.id,

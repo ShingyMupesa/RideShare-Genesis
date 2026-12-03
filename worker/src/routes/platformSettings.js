@@ -19,6 +19,10 @@ const SETTINGS = {
   min_fare_currency: { fallback: () => '' },
   payout_threshold_amount: { fallback: () => '0' },
   payout_threshold_currency: { fallback: () => '' },
+  // Below this balance (see driverBalance.js), a driver can't post new
+  // offer journeys until they top up. 0 = blocked once genuinely negative;
+  // a negative number gives drivers a small grace buffer before blocking.
+  driver_balance_block_threshold: { fallback: () => '0' },
 };
 
 const ALLOWED_KEYS = Object.keys(SETTINGS);

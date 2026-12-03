@@ -122,6 +122,13 @@ export const api = {
   proMpesaCheckout: (planId, phone) => request('/pro/checkout/mpesa', { method: 'POST', body: { planId, phone } }),
   proMpesaStatus: (paymentId) => request(`/pro/checkout/mpesa/${paymentId}/status`),
 
+  // Driver balance (prepaid commission balance for cash rides)
+  driverBalanceMe: () => request('/driver-balance/me'),
+  driverBalanceStripeCheckout: (amount, currency) => request('/driver-balance/checkout/stripe', { method: 'POST', body: { amount, currency } }),
+  driverBalanceStripeConfirm: (topupId) => request(`/driver-balance/checkout/stripe/${topupId}/confirm`, { method: 'POST' }),
+  driverBalanceMpesaCheckout: (amount, phone) => request('/driver-balance/checkout/mpesa', { method: 'POST', body: { amount, phone } }),
+  driverBalanceMpesaStatus: (topupId) => request(`/driver-balance/checkout/mpesa/${topupId}/status`),
+
   // Messaging
   listMessages: (bookingId) => request(`/messages/booking/${bookingId}`),
   sendMessage: (bookingId, body) => request(`/messages/booking/${bookingId}`, { method: 'POST', body: { body } }),

@@ -1,0 +1,118 @@
+import { db } from '../db/connection.js';
+import { newId } from '../utils/ids.js';
+import { recordAuditEvent } from '../governance/auditLog.js';
+import { getSetting } from '../governance/platformSettings.js';
+
+// Driver prepaid balance — mirrors worker/src/routes/driverBalance.js. See
+// that file's header comment for the product rationale (cash never touches
+// the platform, so a cash ride's commission is debited from this balance
+// instead of taken out of a capture). Schema (driver_balances,
+// driver_balance_entries, balance_topups) comes from a real migration here
+// (database/migrations/0018_driver_balances.sql, applied by
+// runMigrations()), consistent with this backend's convention.
+
+function applyBalanceDelta({ userId, currency, amount, entryType, bookingId = null, note = null }) {
+  db.prepare(
+    `INSERT INTO driver_balances (user_id, currency, balance) VALUES (?, ?, ?)
+     ON CONFLICT(user_id, currency) DO UPDATE SET balance = balance + excluded.balance, updated_at = CURRENT_TIMESTAMP`
+  ).run(userId, currency, amount);
+  db.prepare(
+    'INSERT INTO driver_balance_entries (id, user_id, currency, amount, entry_type, booking_id, note) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(newId('balanceEntry'), userId, currency, amount, entryType, bookingId, note);
+}
+
+// Called from payments/routes.js when a cash payment is captured.
+export function debitForCashCommission({ driverUserId, currency, amount, bookingId }) {
+  if (!driverUserId || !(amount > 0)) return;
+  applyBalanceDelta({ userId: driverUserId, currency, amount: -amount, entryType: 'commission_debit', bookingId, note: 'Cash ride commission' });
+}
+
+// Called from journeys/routes.js before accepting a new offer posting.
+export function isDriverBlocked(userId) {
+  const stored = getSetting('driver_balance_block_threshold');
+  const threshold = Number.isFinite(Number(stored)) ? Number(stored) : 0;
+  const rows = db.prepare('SELECT currency, balance FROM driver_balances WHERE user_id = ?').all(userId);
+  const over = rows.find((r) => Number(r.balance) < threshold);
+  if (!over) return { blocked: false, threshold };
+  return { blocked: true, threshold, currency: over.currency, balance: Number(over.balance) };
+}
+
+export function getBalances(userId) {
+  return db.prepare('SELECT currency, balance FROM driver_balances WHERE user_id = ?').all(userId);
+}
+
+export function getRecentEntries(userId, limit = 20) {
+  return db.prepare('SELECT * FROM driver_balance_entries WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').all(userId, limit);
+}
+
+export function createTopup({ userId, method, amount, currency }) {
+  const id = newId('balanceTopup');
+  db.prepare(`INSERT INTO balance_topups (id, user_id, method, amount, currency, status) VALUES (?, ?, ?, ?, ?, 'PENDING')`).run(
+    id,
+    userId,
+    method,
+    amount,
+    currency
+  );
+  return id;
+}
+
+export function setTopupStatus(id, status, reference) {
+  db.prepare('UPDATE balance_topups SET status = ?, reference = COALESCE(?, reference), updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(
+    status,
+    reference || null,
+    id
+  );
+}
+
+export function getTopupById(id) {
+  return db.prepare('SELECT * FROM balance_topups WHERE id = ?').get(id);
+}
+
+export function listTopupsForUser(userId, limit = 20) {
+  return db.prepare('SELECT * FROM balance_topups WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').all(userId, limit);
+}
+
+// Idempotent: the conditional UPDATE means only the first of a
+// callback/poll race actually credits the balance.
+export function activateTopup(topup, meta = {}) {
+  const result = db.prepare("UPDATE balance_topups SET status = 'CAPTURED', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'PENDING'").run(
+    topup.id
+  );
+  if (!result.changes) return;
+
+  applyBalanceDelta({ userId: topup.user_id, currency: topup.currency, amount: topup.amount, entryType: 'topup', note: `Top-up via ${topup.method}` });
+
+  recordAuditEvent({
+    actorId: topup.user_id,
+    eventType: 'driver_balance.topup',
+    entityType: 'balance_topup',
+    entityId: topup.id,
+    metadata: { amount: topup.amount, currency: topup.currency, method: topup.method, ...meta },
+  });
+}
+
+export function listAllBalances() {
+  return db
+    .prepare(
+      `SELECT b.user_id AS userId, b.currency, b.balance, b.updated_at AS updatedAt, u.full_name AS fullName, u.email
+       FROM driver_balances b JOIN users u ON u.id = b.user_id
+       ORDER BY b.balance ASC`
+    )
+    .all();
+}
+
+// Manual credit/debit — for comping a driver, correcting a mistaken debit,
+// or settling a dispute. Never a replace: always an additive entry, same
+// ledger discipline as a real top-up or commission debit.
+export function adminAdjust({ userId, currency, amount, note }) {
+  applyBalanceDelta({ userId, currency, amount, entryType: 'admin_adjustment', note: note || null });
+  recordAuditEvent({
+    eventType: 'driver_balance.admin_adjustment',
+    entityType: 'driver_balance',
+    entityId: userId,
+    metadata: { amount, currency, note: note || null },
+  });
+  const row = db.prepare('SELECT balance FROM driver_balances WHERE user_id = ? AND currency = ?').get(userId, currency);
+  return Number(row?.balance || 0);
+}

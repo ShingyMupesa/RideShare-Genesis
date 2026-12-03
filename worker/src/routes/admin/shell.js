@@ -134,6 +134,7 @@ export function shellMarkup(screensHtml) {
       <div class="sb-item" data-screen="monetisation">Subscriptions</div>
       <div class="sb-item" data-screen="adSlots">Ad Slots</div>
       <div class="sb-item" data-screen="insurancePartners">Insurance Partners</div>
+      <div class="sb-item" data-screen="driverBalances">Driver Balances</div>
       <div class="sb-section">Settings</div>
       <div class="sb-item" data-screen="systemLogs">System Logs</div>
       <div class="sb-item" data-screen="goToMarket">Go-to-market</div>

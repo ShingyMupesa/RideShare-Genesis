@@ -10,6 +10,7 @@ import { initiateStkPush, queryStkPushStatus, parseCallbackMetadata } from '../l
 import { mpesaLimiter } from '../lib/rateLimit.js';
 import { ensurePlatformSettingsTable, getSetting } from '../lib/platformSettings.js';
 import { subscriberCommissionPct } from './driverBilling.js';
+import { debitForCashCommission } from './driverBalance.js';
 
 export const payments = new Hono();
 
@@ -154,6 +155,24 @@ payments.post('/', requireAuth, async (c) => {
   await updatePaymentStatus(db, payment.id, 'AUTHORIZED', authResult.reference);
   const captureResult = await provider.capture({ amount: booking.totalPrice, currency: booking.currency });
   const captured = await updatePaymentStatus(db, payment.id, captureResult.status, captureResult.reference);
+
+  // Cash never touches the platform, so there's nothing to take the
+  // commission *from* the way a real Stripe/M-Pesa capture would be —
+  // debit the driver's prepaid balance instead (see driverBalance.js).
+  // Card/mobile_money/wallet are the sandbox-only providers in
+  // providers.js (never real money), so this never double-charges a
+  // driver who was actually paid out by a real provider.
+  if (method === 'cash' && captured.status === 'CAPTURED' && captured.commission_amount > 0) {
+    const journey = await db.prepare('SELECT owner_id FROM journeys WHERE id = ?').bind(booking.journeyId).first();
+    if (journey?.owner_id) {
+      await debitForCashCommission(db, {
+        driverUserId: journey.owner_id,
+        currency: booking.currency,
+        amount: captured.commission_amount,
+        bookingId,
+      });
+    }
+  }
 
   await recordAuditEvent(db, {
     actorId: authUser.id,

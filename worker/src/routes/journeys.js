@@ -7,6 +7,7 @@ import { VEHICLE_TYPES } from '../lib/impact.js';
 import * as DriverVerification from '../lib/driverVerification.js';
 import { estimateDemand } from '../lib/surge.js';
 import { recordFunnelEvent } from '../lib/funnelEvents.js';
+import { isDriverBlocked } from './driverBalance.js';
 
 export const journeys = new Hono();
 
@@ -171,6 +172,24 @@ journeys.post('/', requireAuth, async (c) => {
       throw new ApiError(403, 'DRIVER_VERIFICATION_REQUIRED', VERIFICATION_MESSAGES[driverStatus] || VERIFICATION_MESSAGES.unverified, {
         status: driverStatus,
       });
+    }
+  }
+
+  // Cash rides debit the driver's prepaid balance for commission owed
+  // (see driverBalance.js) since cash never touches the platform the way
+  // a real Stripe/M-Pesa capture would. A driver who has run that balance
+  // below the admin-configurable threshold can't post new offers until
+  // they top up — this is the actual collection mechanism, not just a
+  // bookkeeping entry nobody acts on.
+  if (body.type === 'offer') {
+    const balanceStatus = await isDriverBlocked(db, authUser.id);
+    if (balanceStatus.blocked) {
+      throw new ApiError(
+        402,
+        'DRIVER_BALANCE_NEGATIVE',
+        `Your driver balance is ${balanceStatus.currency} ${balanceStatus.balance} — top up to at least ${balanceStatus.currency} ${balanceStatus.threshold} before posting a new trip.`,
+        { currency: balanceStatus.currency, balance: balanceStatus.balance, threshold: balanceStatus.threshold }
+      );
     }
   }
 

@@ -28,6 +28,7 @@ import MyJourneys from './pages/MyJourneys.jsx';
 import BookingThread from './pages/BookingThread.jsx';
 import SafetyCentre from './pages/SafetyCentre.jsx';
 import DriverPro from './pages/DriverPro.jsx';
+import DriverBalance from './pages/DriverBalance.jsx';
 import Landing from './pages/Landing.jsx';
 import ReferralRedirect from './pages/ReferralRedirect.jsx';
 import Poster from './pages/Poster.jsx';
@@ -120,6 +121,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <DriverPro />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/balance"
+            element={
+              <ProtectedRoute>
+                <DriverBalance />
               </ProtectedRoute>
             }
           />

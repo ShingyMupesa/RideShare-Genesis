@@ -13,6 +13,7 @@ const SETTING_META = {
   min_fare_currency: { label: 'Minimum fare (currency)', help: '3-letter currency code the minimum fare amount is denominated in.' },
   payout_threshold_amount: { label: 'Payout threshold (amount)', help: 'Minimum driver balance before a payout is triggered, in payout_threshold_currency. 0 = unenforced.' },
   payout_threshold_currency: { label: 'Payout threshold (currency)', help: '3-letter currency code the payout threshold amount is denominated in.' },
+  driver_balance_block_threshold: { label: 'Driver balance block threshold', help: 'A driver whose prepaid balance (see Driver Balances screen) drops below this number is blocked from posting new trips until they top up. 0 = blocked once negative; a negative number gives a small grace buffer.' },
 };
 const SETTING_KEYS = Object.keys(SETTING_META);
 

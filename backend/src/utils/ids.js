@@ -15,6 +15,8 @@ const PREFIXES = {
   subscription: 'sub',
   adSlot: 'ads',
   insurancePartner: 'ins',
+  balanceTopup: 'btu',
+  balanceEntry: 'bal',
 };
 
 export function newId(kind) {

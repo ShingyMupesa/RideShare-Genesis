@@ -2,7 +2,6 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { buildTestApp } from './helpers/testApp.js';
-import { isUpcoming, PAST_JOURNEY_GRACE_MS } from '../src/journeys/repository.js';
 
 describe('departed journeys are hidden from public lists', () => {
   let app;
@@ -60,7 +59,18 @@ describe('departed journeys are hidden from public lists', () => {
     assert.ok(labels.includes('Departed yesterday'));
   });
 
-  test('isUpcoming handles the grace boundary and unparseable dates', () => {
+  test('isUpcoming handles the grace boundary and unparseable dates', async () => {
+    // Imported here, not at module top level: a static top-level import of
+    // journeys/repository.js transitively imports db/connection.js before
+    // buildTestApp() above ever sets DATABASE_FILE — db/connection.js reads
+    // that env var into a module-level const at first import, so the
+    // premature import binds it to the real default
+    // ./data/rideshare-genesis.sqlite instead of this file's throwaway tmp
+    // path. That's silent on an empty repo checkout (register just
+    // succeeds against an empty real file) and only surfaces as "past-driver@example.com
+    // already exists" once that real file has accumulated a row from an
+    // earlier run — this test was never actually isolated.
+    const { isUpcoming, PAST_JOURNEY_GRACE_MS } = await import('../src/journeys/repository.js');
     const now = Date.now();
     assert.equal(isUpcoming({ departureTime: new Date(now - PAST_JOURNEY_GRACE_MS - 1000).toISOString() }, now), false);
     assert.equal(isUpcoming({ departureTime: new Date(now - PAST_JOURNEY_GRACE_MS + 1000).toISOString() }, now), true);

@@ -8,6 +8,7 @@ import * as liveMap from './screens/liveMap.js';
 import * as config from './screens/config.js';
 import * as monetisation from './screens/monetisation.js';
 import * as adSlots from './screens/adSlots.js';
+import * as driverBalances from './screens/driverBalances.js';
 import * as insurancePartners from './screens/insurancePartners.js';
 import * as users from './screens/users.js';
 import * as drivers from './screens/drivers.js';
@@ -31,6 +32,7 @@ function renderPage() {
     liveMap.markup(),
     monetisation.markup(),
     adSlots.markup(),
+    driverBalances.markup(),
     insurancePartners.markup(),
     users.markup(),
     drivers.markup(),
@@ -53,6 +55,7 @@ function renderPage() {
     liveMap.script(),
     monetisation.script(),
     adSlots.script(),
+    driverBalances.script(),
     insurancePartners.script(),
     users.script(),
     drivers.script(),
