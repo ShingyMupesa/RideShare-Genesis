@@ -256,6 +256,13 @@ h3 {
   margin-bottom: 14px;
 }
 
+.form-field input,
+.form-field select,
+.form-field textarea {
+  width: 100%;
+  min-width: 0;
+}
+
 .form-field label {
   font-size: 0.85rem;
   font-weight: 600;
@@ -830,9 +837,15 @@ textarea:focus {
 .poster h1 { font-size: 2.2rem; margin: 12px 0 8px; color: #1c1b2e; }
 .poster h2 { font-size: 1.6rem; margin: 18px 0 6px; color: #5b4cff; }
 .poster-body { font-size: 1.15rem; margin: 0 auto; max-width: 560px; }
-.poster-qr { width: 320px; height: 320px; margin: 20px auto 8px; display: block; }
+.poster-qr { width: 320px; max-width: 100%; height: auto; aspect-ratio: 1 / 1; margin: 20px auto 8px; display: block; }
 .poster-scan { font-weight: 700; font-size: 1.2rem; margin: 4px 0; }
-.poster-url { font-family: monospace; font-size: 1.1rem; }
+.poster-url { font-family: monospace; font-size: 1.1rem; word-break: break-all; }
+@media (max-width: 480px) {
+  .poster { padding: 20px; }
+  .poster h1 { font-size: 1.6rem; }
+  .poster h2 { font-size: 1.25rem; }
+  .poster-body { font-size: 1rem; }
+}
 @media print {
   .no-print, .navbar, .footer-note, .feedback-toggle, .feedback-panel, .assistant-toggle, .assistant-panel { display: none !important; }
   body { background: #fff !important; }
