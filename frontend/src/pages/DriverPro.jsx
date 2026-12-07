@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../services/api.js';
 
@@ -29,7 +30,11 @@ export default function DriverPro() {
 
   const load = useCallback(async () => {
     try {
-      const [plans, me, methods] = await Promise.all([api.proPlans(), api.proMe(), api.paymentMethods()]);
+      const [plans, me, methods] = await Promise.all([
+        api.proPlans(),
+        user ? api.proMe() : Promise.resolve(null),
+        api.paymentMethods(),
+      ]);
       setData(plans);
       setMine(me);
       if (methods.stripe?.enabled) setStripeConfig(methods.stripe);
@@ -38,7 +43,7 @@ export default function DriverPro() {
     } catch (err) {
       setError(err.message || 'Could not load plans');
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     load();
@@ -132,6 +137,50 @@ export default function DriverPro() {
   const plan = data.plans.find((p) => p.id === selectedPlanId);
   const sub = mine?.subscription;
   const noCheckout = !data.checkout.stripe && !data.checkout.mpesa;
+
+  if (!user) {
+    return (
+      <div className="page">
+        <h1>Genesis Pro Driver</h1>
+        <p className="muted">
+          Genesis keeps {data.platformCommissionPct}% of each paid ride fare by default. Pro Driver lowers that for you.
+        </p>
+        <div className="method-grid" style={{ marginTop: 16 }}>
+          {data.plans.map((p) => {
+            const savingsPct = data.platformCommissionPct - (p.commissionRatePct ?? data.platformCommissionPct);
+            const breakeven = savingsPct > 0 ? Math.ceil(p.priceAmount / (savingsPct / 100)) : null;
+            return (
+              <div key={p.id} className="method-card" style={{ textAlign: 'left' }}>
+                <div style={{ fontWeight: 600 }}>{p.name}</div>
+                <div style={{ fontSize: '1.3rem', margin: '6px 0' }}>
+                  {money(p.currency, p.priceAmount)} <span className="muted">/ {PERIOD_LABEL[p.billingPeriod] || p.billingPeriod}</span>
+                </div>
+                {p.description && <div className="muted">{p.description}</div>}
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                  {p.perks.map((perk) => (
+                    <li key={perk}>{perk}</li>
+                  ))}
+                </ul>
+                {breakeven != null && (
+                  <p className="muted" style={{ fontSize: '0.85rem', marginTop: 8 }}>
+                    Worth it if you earn more than {money(p.currency, breakeven)} a month on Genesis.
+                  </p>
+                )}
+              </div>
+            );
+          })}
+          {!data.plans.length && <p className="muted">No plans are on offer right now.</p>}
+        </div>
+        <Link to="/register" className="btn btn-primary" style={{ marginTop: 20, display: 'inline-block' }}>
+          Join free
+        </Link>
+        <p className="muted" style={{ fontSize: '0.8rem', marginTop: 10 }}>
+          Joining and posting are always free. Pro Driver is optional — pay for it any time once you're posting rides, to
+          lower your commission from {data.platformCommissionPct}% down to the plan's rate above.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="page">

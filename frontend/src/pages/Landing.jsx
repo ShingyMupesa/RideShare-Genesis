@@ -1,9 +1,94 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLanguage } from '../context/LanguageContext.jsx';
 import { trackEvent } from '../utils/attribution.js';
 import { whatsAppShareUrl } from '../utils/whatsapp.js';
+
+// "How is this different?" and "Where Genesis is live" render on /ride only
+// (the homepage already shows its own copies); the driver FAQ renders on
+// /matatu and /taxi only. Cash is the only payment method that moves real
+// money today — card (Stripe) is wired up but test-mode-only in production,
+// and M-Pesa has no configured secrets in production, so it never appears
+// as an option. See Welcome.jsx / TrustAndSafety.jsx for the same wording.
+const DIFFERENT = {
+  en: {
+    heading: 'How is this different?',
+    points: [
+      'You book a seat with a driver already going your way (matatu, shuttle or taxi) — not a private car sent to you.',
+      'The driver sets the fare and you see it before you book.',
+      'Message the driver to agree the pickup point.',
+    ],
+  },
+  sw: {
+    heading: 'Hii ni tofauti vipi?',
+    points: [
+      'Unahifadhi kiti na dereva anayeelekea njia yako (matatu, shuttle au teksi) — sio gari la kibinafsi linalotumwa kwako.',
+      'Dereva anaweka nauli na unaiona kabla ya kuhifadhi.',
+      'Ongea na dereva kukubaliana mahali pa kuchukuliwa.',
+    ],
+  },
+};
+
+const LIVE_STRIP = {
+  en: { heading: 'Where Genesis is live', intro: 'Genesis is piloting in Kenya. Pilot routes will be listed here as drivers post them.', placeholder: 'TODO: replace with real live routes' },
+  sw: { heading: 'Mahali Genesis Inafanya Kazi', intro: 'Genesis iko kwenye awamu ya majaribio Kenya. Njia za majaribio zitaorodheshwa hapa madereva wakiziweka.', placeholder: 'TODO: badilisha na njia za kweli zinazofanya kazi' },
+};
+
+const DRIVER_FAQ = {
+  en: {
+    heading: 'Driver questions',
+    items: [
+      {
+        q: 'Are there riders on Genesis in my area?',
+        a: 'Genesis is a new platform piloting in Kenya, and the rider base is growing. [[TODO: add real local rider numbers once available]].',
+      },
+      {
+        q: 'Is it legal for me to use Genesis with my PSV/taxi licence?',
+        a: 'Genesis has not yet completed Kenyan business registration or an independent legal opinion on whether it operates as carpooling or regulated e-hailing. You are responsible for holding a valid licence and insurance for your vehicle. Read the full, honest picture on the Trust & Safety page.',
+        link: { to: '/trust', label: 'Read Trust & Safety' },
+      },
+      {
+        q: 'How do I get paid, and when is the 10% taken?',
+        a: "You're not charged per ride on the spot. Your first 5 rides (or first 7 days, whichever comes first) are completely commission-free. After that, 10% (5% with Pro Driver) is deducted from a prepaid balance for each completed ride — not from the cash in your hand. Top up any time from the Balance page; if your balance goes too negative, posting new trips pauses until you top up.",
+      },
+      {
+        q: "What if a rider doesn't show up or cancels?",
+        a: "Either side can cancel a booking before the trip starts. A no-show can be reported from the booking thread as a dispute for Genesis to review. [[TODO: a formal no-show fee/penalty policy doesn't exist yet]].",
+      },
+      {
+        q: 'Why use Genesis instead of Uber, Bolt or my WhatsApp group?',
+        a: 'You set your own fare and keep 90% (95% with Pro Driver) — more than typical ride-hailing commission. Riders book and pay ahead, so you know who is coming. A verified badge helps you stand out. It is free to join and free to post.',
+      },
+    ],
+  },
+  sw: {
+    heading: 'Maswali ya madereva',
+    items: [
+      {
+        q: 'Je, kuna abiria kwenye Genesis karibu nami?',
+        a: 'Genesis ni jukwaa jipya linalofanya majaribio Kenya, na idadi ya abiria inakua. [[TODO: ongeza idadi halisi ya abiria wa eneo mara itakapopatikana]].',
+      },
+      {
+        q: 'Je, ni halali kutumia Genesis na leseni yangu ya PSV/teksi?',
+        a: 'Genesis bado haijakamilisha usajili wa biashara Kenya au kupata maoni ya kisheria kama inafanya kazi kama carpooling au e-hailing inayodhibitiwa. Wewe unawajibika kuwa na leseni halali na bima ya gari lako. Soma hali kamili na ya uwazi kwenye ukurasa wa Uaminifu na Usalama.',
+        link: { to: '/trust', label: 'Soma Uaminifu na Usalama' },
+      },
+      {
+        q: 'Ninalipwa vipi, na 10% inachukuliwa lini?',
+        a: 'Hautalipishwa kwa safari papo hapo. Safari zako 5 za kwanza (au siku zako 7 za kwanza, lolote litakalofika kwanza) hazina kodi kabisa. Baadaye, 10% (5% ukiwa Pro Driver) hupunguzwa kwenye salio lako ulilolipia mapema kwa kila safari iliyokamilika — sio kwenye pesa taslimu mkononi mwako. Weka salio wakati wowote kwenye ukurasa wa Salio; salio likizidi hasi, kuweka safari mpya husitishwa mpaka ulipie.',
+      },
+      {
+        q: 'Je, abiria akikosa kufika au kughairi?',
+        a: 'Pande zote mbili zinaweza kughairi uhifadhi kabla ya safari kuanza. Kukosa kufika kunaweza kuripotiwa kwenye mazungumzo ya uhifadhi kama malalamiko kwa Genesis kukagua. [[TODO: hakuna sera rasmi ya ada/adhabu ya kukosa kufika bado]].',
+      },
+      {
+        q: 'Kwa nini kutumia Genesis badala ya Uber, Bolt au kikundi changu cha WhatsApp?',
+        a: 'Unaweka nauli yako mwenyewe na kubaki na 90% (95% ukiwa Pro Driver) — zaidi ya kodi ya kawaida ya ride-hailing. Abiria wanahifadhi na kulipa mapema, hivyo unajua nani anakuja. Beji ya kuthibitishwa inakufanya uonekane zaidi. Ni bure kujiunga na bure kuweka safari.',
+      },
+    ],
+  },
+};
 
 // Audience landing pages: /matatu, /taxi, /ride. Page-specific link
 // previews for these URLs are injected server-side (worker/src/routes/
@@ -23,6 +108,7 @@ const CONTENT = {
         ['💺', 'Fill empty seats', 'Post a trip in a minute: route, time, seats and your fare. Riders going the same way find you.'],
         ['🎉', 'Your first 5 rides are free', 'No commission on your first 5 rides or your first 7 days — whichever comes first. Keep 100% while you try it out.'],
         ['💰', 'After that, you keep 90%', 'Genesis takes 10%. With Pro Driver it is only 5%. No fee to join, no fee to post.'],
+        ['💳', 'Cash today — commission from your balance', 'Pay with cash for now (card and M-Pesa are built and rolling out soon). Genesis never takes a cut from the cash in your hand — your 10% (5% with Pro Driver) is deducted from a prepaid balance you top up, once your free rides end.'],
         ['✅', 'Get the verified badge', 'Upload your licence and insurance once. Verified drivers stand out to riders.'],
         ['🛡️', 'Safety built in', 'One-tap SOS, incident reports and a trusted contact on every trip.'],
       ],
@@ -41,6 +127,7 @@ const CONTENT = {
         ['💺', 'Jaza viti wazi', 'Weka safari kwa dakika moja: njia, saa, viti na nauli yako. Abiria wanaoenda njia hiyo wanakupata.'],
         ['🎉', 'Safari zako 5 za kwanza ni bure', 'Hakuna kodi kwa safari zako 5 za kwanza au siku zako 7 za kwanza — lolote litakalofika kwanza. Baki na 100% ukijaribu.'],
         ['💰', 'Baadaye, unabaki na 90%', 'Genesis inachukua 10%. Ukiwa Pro Driver ni 5% tu. Hakuna ada ya kujiunga wala ya kuweka safari.'],
+        ['💳', 'Pesa taslimu leo — kodi kutoka salio lako', 'Lipa kwa pesa taslimu kwa sasa (kadi na M-Pesa zimejengwa na zinakaribia kuzinduliwa). Genesis haichukui sehemu kutoka pesa taslimu mkononi mwako — 10% yako (5% ukiwa Pro Driver) hupunguzwa kwenye salio ulilolipia mapema, baada ya safari zako za bure kuisha.'],
         ['✅', 'Pata beji ya kuthibitishwa', 'Pakia leseni na bima mara moja. Madereva waliothibitishwa wanaonekana zaidi kwa abiria.'],
         ['🛡️', 'Usalama ndani yake', 'SOS kwa mguso mmoja, ripoti za matukio na mtu wa kuaminika kwa kila safari.'],
       ],
@@ -61,6 +148,7 @@ const CONTENT = {
         ['✈️', 'Airport runs, pre-booked', 'Post your airport trips and return legs so you are not waiting empty at the rank.'],
         ['🎉', 'Your first 5 rides are free', 'No commission on your first 5 rides or your first 7 days — whichever comes first.'],
         ['💰', 'After that, your fare, 90% to you', 'You set the price. Genesis takes 10%, or 5% with Pro Driver.'],
+        ['💳', 'Cash today — commission from your balance', 'Pay with cash for now (card and M-Pesa are built and rolling out soon). Genesis never takes a cut from the cash in your hand — your 10% (5% with Pro Driver) is deducted from a prepaid balance you top up, once your free rides end.'],
         ['✅', 'Verified-driver badge', 'Riders, tourists and business travellers look for verified drivers.'],
         ['💬', 'Message riders directly', 'Agree pickup points in the app before the trip, in English or Swahili.'],
       ],
@@ -79,6 +167,7 @@ const CONTENT = {
         ['✈️', 'Safari za uwanja wa ndege', 'Weka safari za uwanja na za kurudi ili usisubiri stendi bila mteja.'],
         ['🎉', 'Safari zako 5 za kwanza ni bure', 'Hakuna kodi kwa safari zako 5 za kwanza au siku zako 7 za kwanza — lolote litakalofika kwanza.'],
         ['💰', 'Baadaye, nauli yako, 90% kwako', 'Wewe unaweka bei. Genesis inachukua 10%, au 5% ukiwa Pro Driver.'],
+        ['💳', 'Pesa taslimu leo — kodi kutoka salio lako', 'Lipa kwa pesa taslimu kwa sasa (kadi na M-Pesa zimejengwa na zinakaribia kuzinduliwa). Genesis haichukui sehemu kutoka pesa taslimu mkononi mwako — 10% yako (5% ukiwa Pro Driver) hupunguzwa kwenye salio ulilolipia mapema, baada ya safari zako za bure kuisha.'],
         ['✅', 'Beji ya dereva aliyethibitishwa', 'Abiria, watalii na wasafiri wa biashara hutafuta madereva waliothibitishwa.'],
         ['💬', 'Ongea na abiria moja kwa moja', 'Kubalianeni mahali pa kuchukuliwa kabla ya safari, kwa Kiingereza au Kiswahili.'],
       ],
@@ -98,7 +187,8 @@ const CONTENT = {
       points: [
         ['🔍', 'See who is going your way', 'Genesis matches you with drivers on your route and explains why each match fits.'],
         ['💵', 'Fare shown up front', 'Every price is shown in shillings before you book. No surprises.'],
-        ['✅', 'Look for the verified badge', 'Drivers who have had their licence and insurance checked carry a badge.'],
+        ['💳', 'Pay with cash for now', 'Cash is the way to pay today — card and M-Pesa are built and rolling out soon.'],
+        ['✅', 'Look for the verified badge', 'Drivers who have had their licence and insurance checked carry a badge. Not every driver is verified yet — check for the badge before you book.'],
         ['🛡️', 'Safety Centre', 'One-tap SOS, incident reports and a trusted contact who can follow your trip.'],
       ],
       steps: ['Create a free account', 'Tell Genesis where you are going', 'Pick a driver and book a seat', 'Travel and rate your trip'],
@@ -115,7 +205,8 @@ const CONTENT = {
       points: [
         ['🔍', 'Ona nani anaenda njia yako', 'Genesis inakuunganisha na madereva wa njia yako na inaeleza kwa nini kila mmoja anafaa.'],
         ['💵', 'Nauli inaonekana mapema', 'Kila bei inaonyeshwa kwa shilingi kabla ya kuhifadhi. Hakuna mshangao.'],
-        ['✅', 'Tafuta beji ya kuthibitishwa', 'Madereva ambao leseni na bima zao zimeangaliwa wana beji.'],
+        ['💳', 'Lipa kwa pesa taslimu kwa sasa', 'Pesa taslimu ni njia ya kulipa leo — kadi na M-Pesa zimejengwa na zinakaribia kuzinduliwa.'],
+        ['✅', 'Tafuta beji ya kuthibitishwa', 'Madereva ambao leseni na bima zao zimeangaliwa wana beji. Si kila dereva ameshathibitishwa — angalia beji kabla ya kuhifadhi.'],
         ['🛡️', 'Kituo cha Usalama', 'SOS kwa mguso mmoja, ripoti za matukio na mtu wa kuaminika anayeweza kufuatilia safari yako.'],
       ],
       steps: ['Fungua akaunti bure', 'Iambie Genesis unakoenda', 'Chagua dereva na uhifadhi kiti', 'Safiri na tathmini safari'],
@@ -133,6 +224,10 @@ export default function Landing({ audience }) {
   const { user } = useAuth();
   const c = CONTENT[audience][lang] || CONTENT[audience].en;
   const isDriver = audience !== 'ride';
+  const different = DIFFERENT[lang] || DIFFERENT.en;
+  const live = LIVE_STRIP[lang] || LIVE_STRIP.en;
+  const faq = DRIVER_FAQ[lang] || DRIVER_FAQ.en;
+  const [openFaq, setOpenFaq] = useState(null);
   const shareLink = `https://ridesharegenesis.app/${audience}?utm_source=whatsapp&utm_medium=share&utm_campaign=lp_${audience}`;
 
   useEffect(() => {
@@ -194,6 +289,56 @@ export default function Landing({ audience }) {
           </p>
         )}
       </section>
+
+      {!isDriver && (
+        <>
+          <section className="card" style={{ marginTop: 32 }}>
+            <h2 style={{ textAlign: 'center' }}>{different.heading}</h2>
+            <ol style={{ paddingLeft: 20, lineHeight: 1.9 }}>
+              {different.points.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ol>
+          </section>
+          <section className="card" style={{ marginTop: 32 }}>
+            <h2 style={{ textAlign: 'center' }}>{live.heading}</h2>
+            <p className="muted" style={{ textAlign: 'center' }}>{live.intro}</p>
+            <ul style={{ listStyle: 'none', padding: 0, textAlign: 'center' }}>
+              {[1, 2, 3].map((i) => (
+                <li key={i} className="muted" style={{ padding: '4px 0' }}>
+                  🚧 {live.placeholder}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+
+      {isDriver && (
+        <section className="card" style={{ marginTop: 32 }}>
+          <h2 style={{ textAlign: 'center' }}>{faq.heading}</h2>
+          {faq.items.map((item, i) => (
+            <div
+              key={item.q}
+              style={{ borderBottom: i < faq.items.length - 1 ? '1px solid var(--rule, #e2e2e2)' : 'none', padding: '10px 0' }}
+            >
+              <button
+                type="button"
+                onClick={() => setOpenFaq((cur) => (cur === i ? null : i))}
+                style={{ width: '100%', textAlign: 'left', background: 'none', border: 0, font: 'inherit', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                aria-expanded={openFaq === i}
+              >
+                {openFaq === i ? '▾' : '▸'} {item.q}
+              </button>
+              {openFaq === i && (
+                <p className="muted" style={{ marginTop: 8 }}>
+                  {item.a} {item.link && <Link to={item.link.to}>{item.link.label} →</Link>}
+                </p>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       <section style={{ textAlign: 'center', margin: '32px 0' }}>
         <a

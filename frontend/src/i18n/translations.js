@@ -23,10 +23,14 @@ export const translations = {
     'footer.deleteData': 'Delete my data',
     'footer.feedback': '💬 Send feedback on WhatsApp',
     'footer.tagline': 'RideShare Genesis V1 — built human-centred, explained end-to-end.',
+    'footer.investors': 'Investors & co-founders',
     'welcome.eyebrow': 'Genesis V1',
-    'welcome.headline': 'Ridesharing that explains itself.',
+    'welcome.headline': 'Fill empty seats. Keep 90% of every fare.',
     'welcome.body':
-      'Find or offer a journey, get matched with full transparency, and travel with a platform built around safety, trust, and human preferences — not a black box.',
+      'Drivers post their route and riders going the same way book a seat ahead. Riders see the fare in shillings before they book.',
+    'welcome.graceLine': 'First 5 rides commission-free. No fee to join or post.',
+    'welcome.transparencyNote':
+      'Ridesharing that explains itself: every match comes with a plain-language reason, not a black box.',
     'welcome.ctaFind': 'Find a Journey',
     'welcome.ctaOffer': 'Offer a Journey',
     'welcome.principlesHeading': 'Human-centred principles',
@@ -52,10 +56,14 @@ export const translations = {
     'footer.deleteData': 'Futa data yangu',
     'footer.feedback': '💬 Tuma maoni kwa WhatsApp',
     'footer.tagline': 'RideShare Genesis V1 — imejengwa kwa binadamu mbele, kila kitu kinaelezwa wazi.',
+    'footer.investors': 'Wawekezaji na Co-founders',
     'welcome.eyebrow': 'Genesis V1',
-    'welcome.headline': 'Ridesharing inayojieleza yenyewe.',
+    'welcome.headline': 'Jaza viti vilivyo wazi. Baki na 90% ya kila nauli.',
     'welcome.body':
-      'Tafuta au toa safari, upate match kwa uwazi kamili, na usafiri na platform iliyojengwa kwa usalama, uaminifu, na mapendeleo yako — sio black box.',
+      'Madereva huweka njia yao na abiria wanaoelekea huko wahifadhi kiti mapema. Abiria huona nauli kwa shilingi kabla ya kuhifadhi.',
+    'welcome.graceLine': 'Safari 5 za kwanza hazina kodi. Hakuna ada ya kujiunga au kuweka safari.',
+    'welcome.transparencyNote':
+      'Ridesharing inayojieleza yenyewe: kila ulinganifu huja na sababu rahisi kueleweka — sio black box.',
     'welcome.ctaFind': 'Tafuta Safari',
     'welcome.ctaOffer': 'Toa Safari',
     'welcome.principlesHeading': 'Misingi inayoweka binadamu mbele',

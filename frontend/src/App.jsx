@@ -30,6 +30,7 @@ import SafetyCentre from './pages/SafetyCentre.jsx';
 import DriverPro from './pages/DriverPro.jsx';
 import DriverBalance from './pages/DriverBalance.jsx';
 import Landing from './pages/Landing.jsx';
+import Investors from './pages/Investors.jsx';
 import ReferralRedirect from './pages/ReferralRedirect.jsx';
 import Poster from './pages/Poster.jsx';
 import NotFound from './pages/NotFound.jsx';
@@ -52,6 +53,7 @@ export default function App() {
           <Route path="/terms" element={<TermsAndConditions />} />
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/trust" element={<TrustAndSafety />} />
+          <Route path="/investors" element={<Investors />} />
           <Route path="/data-deletion" element={<DataDeletion />} />
           <Route path="/confirm-deletion" element={<ConfirmDeletion />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -116,14 +118,7 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/pro"
-            element={
-              <ProtectedRoute>
-                <DriverPro />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/pro" element={<DriverPro />} />
           <Route
             path="/balance"
             element={
@@ -140,6 +135,7 @@ export default function App() {
         {t('footer.tagline')} ·{' '}
         <Link to="/trust">{t('footer.trust')}</Link> · <Link to="/privacy">{t('footer.privacy')}</Link> ·{' '}
         <Link to="/data-deletion">{t('footer.deleteData')}</Link> ·{' '}
+        <Link to="/investors">{t('footer.investors')}</Link> ·{' '}
         <a href="https://wa.me/447449494405?text=Hi%21%20I%20have%20feedback%20on%20RideShare%20Genesis." target="_blank" rel="noopener">
           {t('footer.feedback')}
         </a>
