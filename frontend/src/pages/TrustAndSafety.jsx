@@ -40,7 +40,8 @@ export default function TrustAndSafety() {
       <h1>How Genesis keeps this honest</h1>
       <p className="muted" style={{ marginTop: -8, marginBottom: 24 }}>
         Every claim below is checked against what the platform actually does, not a promise about what it will do
-        someday.
+        someday. Genesis is in pilot phase today, live in Nairobi, Kenya, with plans to expand to more routes and,
+        over time, across Africa.
       </p>
       {SECTIONS.map((s) => (
         <div key={s.title} style={{ marginBottom: 20 }}>

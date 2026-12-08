@@ -17,8 +17,6 @@ export default function NavBar() {
     { to: '/find', label: t('nav.find') },
     { to: '/offer', label: t('nav.offer') },
     { to: '/my-journeys', label: t('nav.myJourneys') },
-    { to: '/pro', label: t('nav.pro') },
-    { to: '/balance', label: t('nav.balance') },
     { to: '/safety', label: t('nav.safety') },
   ];
 

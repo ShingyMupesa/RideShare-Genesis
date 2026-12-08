@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useLanguage } from '../context/LanguageContext.jsx';
 import { api, ApiError } from '../services/api.js';
 import PushNotificationToggle from '../components/PushNotificationToggle.jsx';
 import DriverVerificationCard from '../components/DriverVerificationCard.jsx';
@@ -12,6 +13,7 @@ const WEIGHT_KEYS = ['proximity', 'timing', 'price', 'preferences', 'reliability
 
 export default function Profile() {
   const { user, updateUser, logout } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const profile = user?.profile;
   const [preferences, setPreferences] = useState(profile?.preferences || {});
@@ -186,6 +188,14 @@ export default function Profile() {
 
       <div style={{ marginTop: 20 }}>
         <DriverVerificationCard />
+      </div>
+
+      <div className="card" style={{ marginTop: 20 }}>
+        <h3>{t('nav.balance')}</h3>
+        <p className="muted">Your driver commission balance, top-ups, and free-rides grace period.</p>
+        <Link to="/balance" className="btn btn-secondary">
+          {t('nav.balance')}
+        </Link>
       </div>
 
       <InviteCard />

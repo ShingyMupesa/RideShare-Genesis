@@ -11,9 +11,8 @@ export const translations = {
     'nav.safety': 'Safety Centre',
     'cofounder.eyebrow': 'Early-bird pre-seed round · Co-founders wanted',
     'cofounder.headline': 'Back or build Kenya\'s ride-sharing platform for matatu and taxi drivers',
-    'cofounder.body': 'Genesis is piloting in Kenya. We are inviting early-bird pre-seed investors and co-founders (technical, growth and operations) to join from the start. Talk to the founder directly.',
+    'cofounder.body': 'Genesis is in pilot phase in Kenya today, with plans to expand to more routes and, over time, across Africa. We are inviting early-bird pre-seed investors and co-founders (technical, growth and operations) to join from the start. Talk to the founder directly.',
     'cofounder.ctaContact': 'Email the founder',
-    'nav.pro': 'Pro Driver',
     'nav.balance': 'Balance',
     'nav.login': 'Log in',
     'nav.signup': 'Sign up',
@@ -29,11 +28,10 @@ export const translations = {
     'welcome.body':
       'Drivers post their route and riders going the same way book a seat ahead. Riders see the fare in shillings before they book.',
     'welcome.graceLine': 'First 5 rides commission-free. No fee to join or post.',
-    'welcome.transparencyNote':
-      'Ridesharing that explains itself: every match comes with a plain-language reason, not a black box.',
+    'welcome.pilotNote':
+      "We're piloting in Kenya today, starting in Nairobi, with plans to expand to more routes and, over time, across Africa.",
     'welcome.ctaFind': 'Find a Journey',
     'welcome.ctaOffer': 'Offer a Journey',
-    'welcome.principlesHeading': 'Human-centred principles',
     'welcome.howItWorks': 'How it works',
   },
   sw: {
@@ -44,9 +42,8 @@ export const translations = {
     'nav.safety': 'Kituo cha Usalama',
     'cofounder.eyebrow': 'Uwekezaji wa mapema (pre-seed) · Tunatafuta co-founders',
     'cofounder.headline': 'Wekeza au jenga nasi jukwaa la usafiri wa pamoja kwa madereva wa matatu na teksi',
-    'cofounder.body': 'Genesis iko kwenye awamu ya majaribio (pilot) Kenya. Tunawakaribisha wawekezaji wa mapema wa pre-seed na co-founders (wa kiufundi, ukuaji na uendeshaji) kujiunga tangu mwanzo. Ongea na mwanzilishi moja kwa moja.',
+    'cofounder.body': 'Genesis iko kwenye awamu ya majaribio Kenya leo, tukiwa na mipango ya kupanuka kwa njia zaidi na, baada ya muda, kote Afrika. Tunawakaribisha wawekezaji wa mapema wa pre-seed na co-founders (wa kiufundi, ukuaji na uendeshaji) kujiunga tangu mwanzo. Ongea na mwanzilishi moja kwa moja.',
     'cofounder.ctaContact': 'Mtumie mwanzilishi barua pepe',
-    'nav.pro': 'Dereva Pro',
     'nav.balance': 'Salio',
     'nav.login': 'Ingia',
     'nav.signup': 'Jisajili',
@@ -62,11 +59,10 @@ export const translations = {
     'welcome.body':
       'Madereva huweka njia yao na abiria wanaoelekea huko wahifadhi kiti mapema. Abiria huona nauli kwa shilingi kabla ya kuhifadhi.',
     'welcome.graceLine': 'Safari 5 za kwanza hazina kodi. Hakuna ada ya kujiunga au kuweka safari.',
-    'welcome.transparencyNote':
-      'Ridesharing inayojieleza yenyewe: kila ulinganifu huja na sababu rahisi kueleweka — sio black box.',
+    'welcome.pilotNote':
+      'Tuko kwenye awamu ya majaribio Kenya leo, tukianzia Nairobi, tukiwa na mipango ya kupanuka kwa njia zaidi na, baada ya muda, kote Afrika.',
     'welcome.ctaFind': 'Tafuta Safari',
     'welcome.ctaOffer': 'Toa Safari',
-    'welcome.principlesHeading': 'Misingi inayoweka binadamu mbele',
     'welcome.howItWorks': 'Jinsi inavyofanya kazi',
   },
 };

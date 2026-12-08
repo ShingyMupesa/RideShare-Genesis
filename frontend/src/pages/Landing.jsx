@@ -5,12 +5,14 @@ import { useLanguage } from '../context/LanguageContext.jsx';
 import { trackEvent } from '../utils/attribution.js';
 import { whatsAppShareUrl } from '../utils/whatsapp.js';
 
-// "How is this different?" and "Where Genesis is live" render on /ride only
-// (the homepage already shows its own copies); the driver FAQ renders on
-// /matatu and /taxi only. Cash is the only payment method that moves real
-// money today — card (Stripe) is wired up but test-mode-only in production,
-// and M-Pesa has no configured secrets in production, so it never appears
-// as an option. See Welcome.jsx / TrustAndSafety.jsx for the same wording.
+// "How is this different?" renders on /ride only; the driver FAQ renders on
+// /matatu and /taxi only. A short pilot-phase note renders in every hero.
+// Cash is the only payment method that moves real money today — card
+// (Stripe) is wired up but test-mode-only in production, and M-Pesa has no
+// configured secrets in production, so it never appears as an option. See
+// Welcome.jsx / TrustAndSafety.jsx for the same wording. Pro Driver is
+// paused for new sign-ups (see DriverPro.jsx) until Genesis has a solid
+// base of active drivers, so marketing copy no longer promises a 5% rate.
 const DIFFERENT = {
   en: {
     heading: 'How is this different?',
@@ -30,9 +32,9 @@ const DIFFERENT = {
   },
 };
 
-const LIVE_STRIP = {
-  en: { heading: 'Where Genesis is live', intro: 'Genesis is piloting in Kenya. Pilot routes will be listed here as drivers post them.', placeholder: 'TODO: replace with real live routes' },
-  sw: { heading: 'Mahali Genesis Inafanya Kazi', intro: 'Genesis iko kwenye awamu ya majaribio Kenya. Njia za majaribio zitaorodheshwa hapa madereva wakiziweka.', placeholder: 'TODO: badilisha na njia za kweli zinazofanya kazi' },
+const PILOT_NOTE = {
+  en: "We're piloting in Kenya today, starting in Nairobi, with plans to expand to more routes and, over time, across Africa.",
+  sw: 'Tuko kwenye awamu ya majaribio Kenya leo, tukianzia Nairobi, tukiwa na mipango ya kupanuka kwa njia zaidi na, baada ya muda, kote Afrika.',
 };
 
 const DRIVER_FAQ = {
@@ -50,7 +52,7 @@ const DRIVER_FAQ = {
       },
       {
         q: 'How do I get paid, and when is the 10% taken?',
-        a: "You're not charged per ride on the spot. Your first 5 rides (or first 7 days, whichever comes first) are completely commission-free. After that, 10% (5% with Pro Driver) is deducted from a prepaid balance for each completed ride — not from the cash in your hand. Top up any time from the Balance page; if your balance goes too negative, posting new trips pauses until you top up.",
+        a: "You're not charged per ride on the spot. Your first 5 rides (or first 7 days, whichever comes first) are completely commission-free. After that, 10% is deducted from a prepaid balance for each completed ride — not from the cash in your hand. Top up any time from your profile's Balance page; if your balance goes too negative, posting new trips pauses until you top up.",
       },
       {
         q: "What if a rider doesn't show up or cancels?",
@@ -58,7 +60,7 @@ const DRIVER_FAQ = {
       },
       {
         q: 'Why use Genesis instead of Uber, Bolt or my WhatsApp group?',
-        a: 'You set your own fare and keep 90% (95% with Pro Driver) — more than typical ride-hailing commission. Riders book and pay ahead, so you know who is coming. A verified badge helps you stand out. It is free to join and free to post.',
+        a: 'You set your own fare and keep 90% — more than typical ride-hailing commission. Riders book and pay ahead, so you know who is coming. A verified badge helps you stand out. It is free to join and free to post.',
       },
     ],
   },
@@ -76,7 +78,7 @@ const DRIVER_FAQ = {
       },
       {
         q: 'Ninalipwa vipi, na 10% inachukuliwa lini?',
-        a: 'Hautalipishwa kwa safari papo hapo. Safari zako 5 za kwanza (au siku zako 7 za kwanza, lolote litakalofika kwanza) hazina kodi kabisa. Baadaye, 10% (5% ukiwa Pro Driver) hupunguzwa kwenye salio lako ulilolipia mapema kwa kila safari iliyokamilika — sio kwenye pesa taslimu mkononi mwako. Weka salio wakati wowote kwenye ukurasa wa Salio; salio likizidi hasi, kuweka safari mpya husitishwa mpaka ulipie.',
+        a: 'Hautalipishwa kwa safari papo hapo. Safari zako 5 za kwanza (au siku zako 7 za kwanza, lolote litakalofika kwanza) hazina kodi kabisa. Baadaye, 10% hupunguzwa kwenye salio lako ulilolipia mapema kwa kila safari iliyokamilika — sio kwenye pesa taslimu mkononi mwako. Weka salio wakati wowote kwenye ukurasa wa Salio uliopo kwenye wasifu wako; salio likizidi hasi, kuweka safari mpya husitishwa mpaka ulipie.',
       },
       {
         q: 'Je, abiria akikosa kufika au kughairi?',
@@ -84,7 +86,7 @@ const DRIVER_FAQ = {
       },
       {
         q: 'Kwa nini kutumia Genesis badala ya Uber, Bolt au kikundi changu cha WhatsApp?',
-        a: 'Unaweka nauli yako mwenyewe na kubaki na 90% (95% ukiwa Pro Driver) — zaidi ya kodi ya kawaida ya ride-hailing. Abiria wanahifadhi na kulipa mapema, hivyo unajua nani anakuja. Beji ya kuthibitishwa inakufanya uonekane zaidi. Ni bure kujiunga na bure kuweka safari.',
+        a: 'Unaweka nauli yako mwenyewe na kubaki na 90% — zaidi ya kodi ya kawaida ya ride-hailing. Abiria wanahifadhi na kulipa mapema, hivyo unajua nani anakuja. Beji ya kuthibitishwa inakufanya uonekane zaidi. Ni bure kujiunga na bure kuweka safari.',
       },
     ],
   },
@@ -93,10 +95,10 @@ const DRIVER_FAQ = {
 // Audience landing pages: /matatu, /taxi, /ride. Page-specific link
 // previews for these URLs are injected server-side (worker/src/routes/
 // landingMeta.js). Every claim here must stay true to what the app does
-// today: 10% commission (5% on Pro) after a new driver's first 5 rides or
-// 7 days (whichever comes first, 0% until then — see driverBalance.js),
-// free to join, drivers set their fares, verified-driver badge, SOS
-// safety centre, English + Swahili.
+// today: 10% commission after a new driver's first 5 rides or 7 days
+// (whichever comes first, 0% until then — see driverBalance.js), free to
+// join, drivers set their fares, verified-driver badge, SOS safety centre,
+// English + Swahili.
 
 const CONTENT = {
   matatu: {
@@ -107,8 +109,8 @@ const CONTENT = {
       points: [
         ['💺', 'Fill empty seats', 'Post a trip in a minute: route, time, seats and your fare. Riders going the same way find you.'],
         ['🎉', 'Your first 5 rides are free', 'No commission on your first 5 rides or your first 7 days — whichever comes first. Keep 100% while you try it out.'],
-        ['💰', 'After that, you keep 90%', 'Genesis takes 10%. With Pro Driver it is only 5%. No fee to join, no fee to post.'],
-        ['💳', 'Cash today — commission from your balance', 'Pay with cash for now (card and M-Pesa are built and rolling out soon). Genesis never takes a cut from the cash in your hand — your 10% (5% with Pro Driver) is deducted from a prepaid balance you top up, once your free rides end.'],
+        ['💰', 'After that, you keep 90%', 'Genesis takes 10%. No fee to join, no fee to post.'],
+        ['💳', 'Cash today — commission from your balance', 'Pay with cash for now (card and M-Pesa are built and rolling out soon). Genesis never takes a cut from the cash in your hand — your 10% is deducted from a prepaid balance you top up, once your free rides end.'],
         ['✅', 'Get the verified badge', 'Upload your licence and insurance once. Verified drivers stand out to riders.'],
         ['🛡️', 'Safety built in', 'One-tap SOS, incident reports and a trusted contact on every trip.'],
       ],
@@ -126,8 +128,8 @@ const CONTENT = {
       points: [
         ['💺', 'Jaza viti wazi', 'Weka safari kwa dakika moja: njia, saa, viti na nauli yako. Abiria wanaoenda njia hiyo wanakupata.'],
         ['🎉', 'Safari zako 5 za kwanza ni bure', 'Hakuna kodi kwa safari zako 5 za kwanza au siku zako 7 za kwanza — lolote litakalofika kwanza. Baki na 100% ukijaribu.'],
-        ['💰', 'Baadaye, unabaki na 90%', 'Genesis inachukua 10%. Ukiwa Pro Driver ni 5% tu. Hakuna ada ya kujiunga wala ya kuweka safari.'],
-        ['💳', 'Pesa taslimu leo — kodi kutoka salio lako', 'Lipa kwa pesa taslimu kwa sasa (kadi na M-Pesa zimejengwa na zinakaribia kuzinduliwa). Genesis haichukui sehemu kutoka pesa taslimu mkononi mwako — 10% yako (5% ukiwa Pro Driver) hupunguzwa kwenye salio ulilolipia mapema, baada ya safari zako za bure kuisha.'],
+        ['💰', 'Baadaye, unabaki na 90%', 'Genesis inachukua 10%. Hakuna ada ya kujiunga wala ya kuweka safari.'],
+        ['💳', 'Pesa taslimu leo — kodi kutoka salio lako', 'Lipa kwa pesa taslimu kwa sasa (kadi na M-Pesa zimejengwa na zinakaribia kuzinduliwa). Genesis haichukui sehemu kutoka pesa taslimu mkononi mwako — 10% yako hupunguzwa kwenye salio ulilolipia mapema, baada ya safari zako za bure kuisha.'],
         ['✅', 'Pata beji ya kuthibitishwa', 'Pakia leseni na bima mara moja. Madereva waliothibitishwa wanaonekana zaidi kwa abiria.'],
         ['🛡️', 'Usalama ndani yake', 'SOS kwa mguso mmoja, ripoti za matukio na mtu wa kuaminika kwa kila safari.'],
       ],
@@ -147,8 +149,8 @@ const CONTENT = {
       points: [
         ['✈️', 'Airport runs, pre-booked', 'Post your airport trips and return legs so you are not waiting empty at the rank.'],
         ['🎉', 'Your first 5 rides are free', 'No commission on your first 5 rides or your first 7 days — whichever comes first.'],
-        ['💰', 'After that, your fare, 90% to you', 'You set the price. Genesis takes 10%, or 5% with Pro Driver.'],
-        ['💳', 'Cash today — commission from your balance', 'Pay with cash for now (card and M-Pesa are built and rolling out soon). Genesis never takes a cut from the cash in your hand — your 10% (5% with Pro Driver) is deducted from a prepaid balance you top up, once your free rides end.'],
+        ['💰', 'After that, your fare, 90% to you', 'You set the price. Genesis takes 10%.'],
+        ['💳', 'Cash today — commission from your balance', 'Pay with cash for now (card and M-Pesa are built and rolling out soon). Genesis never takes a cut from the cash in your hand — your 10% is deducted from a prepaid balance you top up, once your free rides end.'],
         ['✅', 'Verified-driver badge', 'Riders, tourists and business travellers look for verified drivers.'],
         ['💬', 'Message riders directly', 'Agree pickup points in the app before the trip, in English or Swahili.'],
       ],
@@ -166,8 +168,8 @@ const CONTENT = {
       points: [
         ['✈️', 'Safari za uwanja wa ndege', 'Weka safari za uwanja na za kurudi ili usisubiri stendi bila mteja.'],
         ['🎉', 'Safari zako 5 za kwanza ni bure', 'Hakuna kodi kwa safari zako 5 za kwanza au siku zako 7 za kwanza — lolote litakalofika kwanza.'],
-        ['💰', 'Baadaye, nauli yako, 90% kwako', 'Wewe unaweka bei. Genesis inachukua 10%, au 5% ukiwa Pro Driver.'],
-        ['💳', 'Pesa taslimu leo — kodi kutoka salio lako', 'Lipa kwa pesa taslimu kwa sasa (kadi na M-Pesa zimejengwa na zinakaribia kuzinduliwa). Genesis haichukui sehemu kutoka pesa taslimu mkononi mwako — 10% yako (5% ukiwa Pro Driver) hupunguzwa kwenye salio ulilolipia mapema, baada ya safari zako za bure kuisha.'],
+        ['💰', 'Baadaye, nauli yako, 90% kwako', 'Wewe unaweka bei. Genesis inachukua 10%.'],
+        ['💳', 'Pesa taslimu leo — kodi kutoka salio lako', 'Lipa kwa pesa taslimu kwa sasa (kadi na M-Pesa zimejengwa na zinakaribia kuzinduliwa). Genesis haichukui sehemu kutoka pesa taslimu mkononi mwako — 10% yako hupunguzwa kwenye salio ulilolipia mapema, baada ya safari zako za bure kuisha.'],
         ['✅', 'Beji ya dereva aliyethibitishwa', 'Abiria, watalii na wasafiri wa biashara hutafuta madereva waliothibitishwa.'],
         ['💬', 'Ongea na abiria moja kwa moja', 'Kubalianeni mahali pa kuchukuliwa kabla ya safari, kwa Kiingereza au Kiswahili.'],
       ],
@@ -225,7 +227,7 @@ export default function Landing({ audience }) {
   const c = CONTENT[audience][lang] || CONTENT[audience].en;
   const isDriver = audience !== 'ride';
   const different = DIFFERENT[lang] || DIFFERENT.en;
-  const live = LIVE_STRIP[lang] || LIVE_STRIP.en;
+  const pilotNote = PILOT_NOTE[lang] || PILOT_NOTE.en;
   const faq = DRIVER_FAQ[lang] || DRIVER_FAQ.en;
   const [openFaq, setOpenFaq] = useState(null);
   const shareLink = `https://ridesharegenesis.app/${audience}?utm_source=whatsapp&utm_medium=share&utm_campaign=lp_${audience}`;
@@ -252,6 +254,7 @@ export default function Landing({ audience }) {
         <p className="eyebrow">{c.eyebrow}</p>
         <h1>{c.headline}</h1>
         <p>{c.body}</p>
+        <p className="muted" style={{ fontSize: '0.85rem' }}>{pilotNote}</p>
         <div style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
           <Link to={primaryTo} className="btn btn-primary" onClick={() => trackEvent('cta_click', `lp_${audience}`, 'primary')}>
             {user ? c.ctaSecondary : c.cta}
@@ -291,27 +294,14 @@ export default function Landing({ audience }) {
       </section>
 
       {!isDriver && (
-        <>
-          <section className="card" style={{ marginTop: 32 }}>
-            <h2 style={{ textAlign: 'center' }}>{different.heading}</h2>
-            <ol style={{ paddingLeft: 20, lineHeight: 1.9 }}>
-              {different.points.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ol>
-          </section>
-          <section className="card" style={{ marginTop: 32 }}>
-            <h2 style={{ textAlign: 'center' }}>{live.heading}</h2>
-            <p className="muted" style={{ textAlign: 'center' }}>{live.intro}</p>
-            <ul style={{ listStyle: 'none', padding: 0, textAlign: 'center' }}>
-              {[1, 2, 3].map((i) => (
-                <li key={i} className="muted" style={{ padding: '4px 0' }}>
-                  🚧 {live.placeholder}
-                </li>
-              ))}
-            </ul>
-          </section>
-        </>
+        <section className="card" style={{ marginTop: 32 }}>
+          <h2 style={{ textAlign: 'center' }}>{different.heading}</h2>
+          <ol style={{ paddingLeft: 20, lineHeight: 1.9 }}>
+            {different.points.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ol>
+        </section>
       )}
 
       {isDriver && (
