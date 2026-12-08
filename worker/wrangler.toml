@@ -38,6 +38,13 @@ new_sqlite_classes = ["BookingRoom"]
 
 # Daily Owner digest (src/lib/dailyDigest.js) — 04:00 UTC = 07:00 Nairobi
 # (EAT, UTC+3), so it lands first thing in the morning there.
+# Cloudflare Workers AI — powers the Genesis assistant's general answers with
+# no API key needed (uses this account's Workers AI allowance). If the
+# ANTHROPIC_API_KEY secret is also set, Claude answers first and this is the
+# backup. Model can be overridden with a WORKERS_AI_MODEL var.
+[ai]
+binding = "AI"
+
 [triggers]
 crons = ["0 4 * * *"]
 

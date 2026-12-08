@@ -585,15 +585,17 @@ textarea:focus {
   position: fixed;
   bottom: 92px;
   right: 24px;
-  width: min(340px, calc(100vw - 32px));
-  max-height: 480px;
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(560px, calc(100dvh - 140px));
   background: var(--color-surface);
   border-radius: var(--radius-lg);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-soft);
   display: flex;
   flex-direction: column;
-  z-index: 40;
+  /* Above the feedback button (z-index 40), which otherwise sits on top of
+     the Send button while the assistant is open. */
+  z-index: 45;
   overflow: hidden;
 }
 
@@ -639,7 +641,49 @@ textarea:focus {
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   font-size: 0.88rem;
-  max-width: 85%;
+  line-height: 1.45;
+  max-width: 88%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-msg.typing {
+  color: var(--color-text-muted, #6b7280);
+  font-style: italic;
+}
+.assistant-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: stretch;
+}
+.assistant-suggestion {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+@media (hover: hover) and (pointer: fine) {
+  .assistant-suggestion:hover { background: var(--color-bg); }
+}
+.assistant-panel__header-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.assistant-panel__new {
+  background: rgba(255, 255, 255, 0.18);
+  color: white;
+  border: none;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 .assistant-msg.user {
   align-self: flex-end;

@@ -142,7 +142,7 @@ export const api = {
   // AI Gateway
   // Sending the token when present lets the assistant enrich its answer
   // with the user's own Decision DNA weights; it stays optional server-side.
-  askAssistant: (message) => request('/ai/assistant', { method: 'POST', body: { message } }),
+  askAssistant: (message, history = []) => request('/ai/assistant', { method: 'POST', body: { message, history } }),
   aiStatus: () => request('/ai/status', { auth: false }),
 
   // Push notifications
