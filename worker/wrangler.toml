@@ -36,20 +36,37 @@ id = "973b85361f5a4953b1f1438ec4a7305b"
 tag = "v1"
 new_sqlite_classes = ["BookingRoom"]
 
+# Daily Owner digest (src/lib/dailyDigest.js) — 04:00 UTC = 07:00 Nairobi
+# (EAT, UTC+3), so it lands first thing in the morning there.
+# Cloudflare Workers AI — powers the Genesis assistant's general answers with
+# no API key needed (uses this account's Workers AI allowance). If the
+# ANTHROPIC_API_KEY secret is also set, Claude answers first and this is the
+# backup. Model can be overridden with a WORKERS_AI_MODEL var.
+[ai]
+binding = "AI"
+
+[triggers]
+crons = ["0 4 * * *"]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/ws/*", "/admin*"]
+# Every page runs through the Worker first so it can (a) redirect
+# www.ridesharegenesis.app to the bare domain and (b) give sitemap pages
+# their own canonical URL (src/routes/landingMeta.js). Built JS/CSS under
+# /assets/ skips the Worker: those files are never indexed and are the bulk
+# of requests.
+run_worker_first = ["/*", "!/assets/*"]
 
 [vars]
 CLIENT_ORIGIN = "*"
 PAYMENTS_MODE = "sandbox"
 JWT_EXPIRES_IN_SECONDS = "604800"
-# Platform commission, as a percent (e.g. "10" = 10%). Kept at 0 for the
-# early-bird period; the rate actually charged is stored per-payment, so
+# Platform commission, as a percent (e.g. "10" = 10%). Live at 10%; Pro
+# Driver subscribers pay their plan's lower rate. Stored per-payment, so
 # flipping this later only affects payments made after the change.
-PLATFORM_COMMISSION_PCT = "0"
+PLATFORM_COMMISSION_PCT = "10"
 # Stripe's publishable key is not secret by Stripe's own design — safe to
 # expose client-side, safe to commit. Test-mode key; swap for a pk_live_
 # key (and the matching sk_live_ secret) only when actually taking real
@@ -75,9 +92,10 @@ MPESA_ENV = "sandbox"
 #   ADMIN_TOKEN          - required for /admin and /api/tracking/stats (see src/lib/adminAuth.js)
 #   STRIPE_SECRET_KEY     - required to enable the "Card (Stripe)" payment option (see src/lib/stripe.js).
 #                           Test-mode key (sk_test_...) pairs with the STRIPE_PUBLISHABLE_KEY above.
-#   RESEND_API_KEY         - required to actually send "forgot password" emails (see src/lib/resend.js).
-#                            Without it, a reset link is generated but only logged server-side —
-#                            nothing breaks, "forgot password" just isn't self-service yet.
+#   RESEND_API_KEY         - required to actually send "forgot password" emails (see src/lib/resend.js)
+#                            and the daily Owner digest (see src/lib/dailyDigest.js). Without it, a
+#                            reset link is generated but only logged server-side, and the daily cron
+#                            silently no-ops — nothing breaks, those two things just don't send.
 #   VAPID_PRIVATE_KEY_JWK   - required (with VAPID_PUBLIC_KEY above) to enable push notifications
 #                             (see src/lib/webpush.js). A JSON Web Key string, e.g.
 #                             {"key_ops":["sign"],"ext":true,"kty":"EC","x":"...","y":"...","crv":"P-256","d":"..."}.

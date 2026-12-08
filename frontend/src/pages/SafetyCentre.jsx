@@ -76,6 +76,20 @@ export default function SafetyCentre() {
           </button>
           {!user && <p className="muted" style={{ marginTop: 8 }}>Log in to trigger SOS.</p>}
 
+          {/* SOS logs the incident and alerts the trusted contact; it does not
+              reach the police or an ambulance, so the emergency numbers are
+              always one tap away here too, signed in or not. */}
+          <div className="emergency-call" style={{ marginTop: 16 }}>
+            <p className="eyebrow">In immediate danger?</p>
+            <p className="muted" style={{ marginBottom: 8 }}>
+              Call emergency services first. In Kenya, dial 999 or 112.
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <a className="btn btn-danger btn-sm" href="tel:999">📞 Call 999</a>
+              <a className="btn btn-secondary btn-sm" href="tel:112">📞 Call 112</a>
+            </div>
+          </div>
+
           {trustedContact && (trustedContact.emergencyContactName || trustedContact.emergencyContactPhone) && (
             <div style={{ marginTop: 16 }}>
               <p className="eyebrow">Trusted contact</p>

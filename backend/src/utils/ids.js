@@ -10,6 +10,13 @@ const PREFIXES = {
   safety: 'sfy',
   audit: 'adt',
   reset: 'rst',
+  dispute: 'dsp',
+  plan: 'pln',
+  subscription: 'sub',
+  adSlot: 'ads',
+  insurancePartner: 'ins',
+  balanceTopup: 'btu',
+  balanceEntry: 'bal',
 };
 
 export function newId(kind) {

@@ -39,6 +39,17 @@ export function getJourneyById(id) {
   return deserialize(db.prepare(`${SELECT_JOURNEY} WHERE j.id = ?`).get(id));
 }
 
+// A journey whose departure was more than this long ago is over in practice,
+// even if nobody marked it completed — so it must not be listed as
+// "available right now" or offered as a match. The grace window covers
+// late departures and clock skew.
+export const PAST_JOURNEY_GRACE_MS = 2 * 60 * 60 * 1000;
+
+export function isUpcoming(journey, now = Date.now()) {
+  const departs = Date.parse(journey?.departureTime);
+  return Number.isNaN(departs) || departs >= now - PAST_JOURNEY_GRACE_MS;
+}
+
 export function listJourneys({ type, status = 'active', ownerId } = {}) {
   const clauses = [];
   const params = {};

@@ -8,6 +8,10 @@ import { recordAuditEvent } from '../governance/auditLog.js';
 import { createPaymentIntent, retrievePaymentIntent } from './stripe.js';
 import { initiateStkPush, queryStkPushStatus, parseCallbackMetadata } from './mpesa.js';
 import { mpesaLimiter } from '../middleware/rateLimit.js';
+import { getSetting } from '../governance/platformSettings.js';
+import { subscriberCommissionPct } from '../driverBilling/repository.js';
+import { getJourneyById } from '../journeys/repository.js';
+import { debitForCashCommission, isDriverInGracePeriod } from '../driverBalance/repository.js';
 
 export const router = Router();
 
@@ -36,12 +40,35 @@ function callbackOrigin(req) {
 
 // The rider always pays the full fare; commission is the platform's cut of
 // that fare, deducted from the driver's payout rather than added on top.
-// Defaults to 0% (see .env.example) for the early-bird period — flipping
-// PLATFORM_COMMISSION_PCT later applies only to payments made after the
-// change, since the rate actually charged is stored per-payment.
-function commissionRateFromEnv() {
-  const pct = Number(process.env.PLATFORM_COMMISSION_PCT ?? 0);
+// Reads the admin-configurable `commission_rate_pct` platform setting first
+// (takes effect immediately, no restart needed); falls back to the
+// PLATFORM_COMMISSION_PCT env var (see .env.example) — 0% by default for
+// the early-bird period — when nothing has been explicitly stored yet.
+// Either way, flipping the rate later applies only to payments made after
+// the change, since the rate actually charged is stored per-payment.
+function commissionRateFromSettings() {
+  const stored = getSetting('commission_rate_pct');
+  const storedPct = stored !== null ? Number(stored) : NaN;
+  const pct = Number.isFinite(storedPct) ? storedPct : Number(process.env.PLATFORM_COMMISSION_PCT ?? 0);
   return Number.isFinite(pct) && pct > 0 ? pct / 100 : 0;
+}
+
+// The rate for a specific booking: the platform rate, lowered to the
+// driver's plan rate when the journey's driver holds a current Pro Driver
+// subscription (see driverBilling/repository.js). Never higher than the
+// platform rate. Mirrors worker/src/routes/payments.js's
+// commissionRateForBooking exactly.
+function commissionRateForBooking(booking) {
+  const platformRate = commissionRateFromSettings();
+  if (platformRate === 0) return 0;
+  const journey = getJourneyById(booking.journeyId);
+  // A new driver's first rides are free of commission entirely — the
+  // floor under even a Pro Driver's discounted rate (see
+  // driverBalance/repository.js for exactly when this ends).
+  if (journey?.ownerId && isDriverInGracePeriod(journey.ownerId)) return 0;
+  const planPct = subscriberCommissionPct(journey?.ownerId);
+  if (planPct === null || !Number.isFinite(planPct)) return platformRate;
+  return Math.min(platformRate, Math.max(planPct, 0) / 100);
 }
 
 router.get('/methods', (req, res) => {
@@ -80,7 +107,7 @@ router.post(
       method,
       amount: booking.totalPrice,
       currency: booking.currency,
-      commissionRate: commissionRateFromEnv(),
+      commissionRate: commissionRateForBooking(booking),
     });
 
     const authResult = await provider.authorize({ amount: booking.totalPrice, currency: booking.currency });
@@ -93,6 +120,16 @@ router.post(
     Payments.updatePaymentStatus(payment.id, 'AUTHORIZED', authResult.reference);
     const captureResult = await provider.capture({ amount: booking.totalPrice, currency: booking.currency });
     const captured = Payments.updatePaymentStatus(payment.id, captureResult.status, captureResult.reference);
+
+    // Cash never touches the platform, so there's nothing to take the
+    // commission *from* the way a real Stripe/M-Pesa capture would be —
+    // debit the driver's prepaid balance instead (see driverBalance/).
+    if (method === 'cash' && captured.status === 'CAPTURED' && captured.commission_amount > 0) {
+      const journey = getJourneyById(booking.journeyId);
+      if (journey?.ownerId) {
+        debitForCashCommission({ driverUserId: journey.ownerId, currency: booking.currency, amount: captured.commission_amount, bookingId });
+      }
+    }
 
     recordAuditEvent({
       actorId: req.user.id,
@@ -130,7 +167,7 @@ router.post(
       method: 'card_stripe',
       amount: booking.totalPrice,
       currency: booking.currency,
-      commissionRate: commissionRateFromEnv(),
+      commissionRate: commissionRateForBooking(booking),
     });
 
     let intent;
@@ -214,7 +251,7 @@ router.post(
       method: 'mpesa',
       amount: booking.totalPrice,
       currency: booking.currency,
-      commissionRate: commissionRateFromEnv(),
+      commissionRate: commissionRateForBooking(booking),
     });
 
     let stk;

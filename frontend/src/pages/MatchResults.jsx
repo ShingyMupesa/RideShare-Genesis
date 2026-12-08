@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../services/api.js';
 import DecisionDnaCard from '../components/DecisionDnaCard.jsx';
 import VerifiedDriverBadge from '../components/VerifiedDriverBadge.jsx';
+import AdSlot from '../components/AdSlot.jsx';
 
 export default function MatchResults() {
   const { journeyId } = useParams();
@@ -81,6 +82,8 @@ export default function MatchResults() {
       {!loading && matches && matches.length === 0 && (
         <p className="muted">No active offers matched yet — try widening your budget or check back soon.</p>
       )}
+
+      <AdSlot placement="match_results" />
 
       <div className="journey-list">
         {matches?.map((match) => {

@@ -14,6 +14,13 @@ const MIGRATIONS = [
   '0009_driver_verification_photos.sql',
   '0010_driver_verification_insurance.sql',
   '0011_account_deletion.sql',
+  '0012_disputes.sql',
+  '0013_live_locations.sql',
+  '0014_driver_subscriptions.sql',
+  '0015_monetization_config.sql',
+  '0016_funnel_events.sql',
+  '0017_pro_driver_billing.sql',
+  '0018_driver_balances.sql',
 ];
 
 export function runMigrations() {

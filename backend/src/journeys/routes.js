@@ -5,6 +5,10 @@ import * as Journeys from './repository.js';
 import { generateMatchesForJourney } from '../matching/engine.js';
 import { VEHICLE_TYPES } from '../utils/impact.js';
 import * as DriverVerification from '../driverVerification/repository.js';
+import { estimateDemand } from './surge.js';
+import { db } from '../db/connection.js';
+import { recordFunnelEvent } from '../tracking/funnelEvents.js';
+import { isDriverBlocked } from '../driverBalance/repository.js';
 
 const VERIFICATION_MESSAGES = {
   unverified: 'Complete driver verification before posting a journey. Add your details on your profile — an admin will review them shortly.',
@@ -61,7 +65,33 @@ router.post(
       }
     }
 
+    // Cash rides debit the driver's prepaid balance for commission owed
+    // (see driverBalance/) since cash never touches the platform the way
+    // a real Stripe/M-Pesa capture would. A driver below the
+    // admin-configurable threshold can't post new offers until they top up.
+    if (req.body.type === 'offer') {
+      const balanceStatus = isDriverBlocked(req.user.id);
+      if (balanceStatus.blocked) {
+        throw new ApiError(
+          402,
+          'DRIVER_BALANCE_NEGATIVE',
+          `Your driver balance is ${balanceStatus.currency} ${balanceStatus.balance} — top up to at least ${balanceStatus.currency} ${balanceStatus.threshold} before posting a new trip.`,
+          { currency: balanceStatus.currency, balance: balanceStatus.balance, threshold: balanceStatus.threshold }
+        );
+      }
+    }
+
+    // Funnel instrumentation: "first journey posted" is a one-time
+    // milestone, of any journey type — checked before the insert so the
+    // count reflects journeys this user had *before* this one.
+    const { n: priorJourneyCount } = db.prepare('SELECT COUNT(*) AS n FROM journeys WHERE owner_id = ?').get(req.user.id);
+    const isFirstJourney = priorJourneyCount === 0;
+
     const journey = Journeys.createJourney(req.user.id, req.body);
+
+    if (isFirstJourney) {
+      recordFunnelEvent({ eventType: 'first_journey_posted', userId: req.user.id });
+    }
 
     let matches = [];
     if (journey.type === 'request') {
@@ -91,8 +121,37 @@ router.get(
     const { type, status, mine } = req.query;
     const ownerId = mine === 'true' ? req.user?.id : undefined;
     if (mine === 'true' && !req.user) throw Forbidden('Sign in to view your own journeys');
-    const journeys = Journeys.listJourneys({ type, status, ownerId }).map((j) => redactIfPrivateRequest(j, req.user?.id));
+    const showPast = Boolean(ownerId) || (status && status !== 'active');
+    const journeys = Journeys.listJourneys({ type, status, ownerId })
+      .filter((j) => showPast || Journeys.isUpcoming(j))
+      .map((j) => redactIfPrivateRequest(j, req.user?.id));
     res.json({ journeys });
+  })
+);
+
+// Public, read-only, informational only — no auth required, matching the
+// other read-only lookups in this file. This route must NEVER be wired to
+// write journeys.price_per_seat, now or in the future: Genesis's product
+// promise is a driver-set, known-upfront flat price, and this endpoint only
+// ever suggests a price to the driver before they publish; it never
+// changes one. Placed before the GET '/:id' route so '/surge-suggestion'
+// isn't swallowed by the ':id' param match.
+router.get(
+  '/surge-suggestion',
+  asyncHandler(async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    const departureTime = req.query.departureTime;
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      throw BadRequest('lat and lng are required and must be numbers');
+    }
+    if (!departureTime || Number.isNaN(Date.parse(departureTime))) {
+      throw BadRequest('departureTime must be a valid ISO date string');
+    }
+
+    const result = estimateDemand({ lat, lng, departureTime });
+    res.json(result);
   })
 );
 

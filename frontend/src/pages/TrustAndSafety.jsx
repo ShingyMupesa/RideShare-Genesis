@@ -16,7 +16,7 @@ const SECTIONS = [
   },
   {
     title: 'Payments',
-    body: 'Genesis never holds a rider or driver\'s money as a wallet balance. Every payment routes through a licensed payment processor — Stripe for cards, Safaricom\'s Daraja API for M-Pesa — the same instant a booking is paid for. There is no pool of user funds sitting inside the platform for Genesis to hold, lose, or misuse.',
+    body: 'Genesis never holds a rider or driver\'s money as a wallet balance. Cash is the only payment method live for real bookings today. Card payment runs through Stripe but is currently in test mode in production, so no real card is charged yet. M-Pesa payment runs through Safaricom\'s Daraja API but is not yet switched on in production. Both are built and will go live without any change to this promise: there is no pool of user funds sitting inside the platform for Genesis to hold, lose, or misuse. For cash fares, Genesis\' commission is collected from a prepaid driver balance, not taken from the cash itself — see the driver pages for how that works.',
   },
   {
     title: 'Your data',
@@ -40,7 +40,8 @@ export default function TrustAndSafety() {
       <h1>How Genesis keeps this honest</h1>
       <p className="muted" style={{ marginTop: -8, marginBottom: 24 }}>
         Every claim below is checked against what the platform actually does, not a promise about what it will do
-        someday.
+        someday. Genesis is in pilot phase today, live in Nairobi, Kenya, with plans to expand to more routes and,
+        over time, across Africa.
       </p>
       {SECTIONS.map((s) => (
         <div key={s.title} style={{ marginBottom: 20 }}>
