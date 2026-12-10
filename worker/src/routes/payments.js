@@ -110,6 +110,26 @@ async function updatePaymentStatus(db, id, status, reference) {
   return db.prepare('SELECT * FROM payments WHERE id = ?').bind(id).first();
 }
 
+// `reference` holds the provider's own transaction id — for M-Pesa, the
+// CheckoutRequestID that /mpesa/callback treats as a shared secret proving
+// the caller actually is Safaricom. Never send it (or other internal
+// columns like payer_id/provider) to the client; this is the only shape a
+// payment should ever leave the server in.
+function serializePayment(p) {
+  return {
+    id: p.id,
+    bookingId: p.booking_id,
+    method: p.method,
+    amount: p.amount,
+    currency: p.currency,
+    status: p.status,
+    commission_rate: p.commission_rate,
+    commission_amount: p.commission_amount,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+  };
+}
+
 payments.get('/methods', (c) =>
   c.json({
     methods: SUPPORTED_METHODS,
@@ -153,7 +173,7 @@ payments.post('/', requireAuth, async (c) => {
   if (!authResult.success) {
     const failed = await updatePaymentStatus(db, payment.id, 'FAILED', authResult.reference);
     await recordAuditEvent(db, { actorId: authUser.id, eventType: 'payment.failed', entityType: 'payment', entityId: payment.id, metadata: { bookingId, method } });
-    return c.json({ payment: failed, message: authResult.message }, 402);
+    return c.json({ payment: serializePayment(failed), message: authResult.message }, 402);
   }
 
   await updatePaymentStatus(db, payment.id, 'AUTHORIZED', authResult.reference);
@@ -186,7 +206,7 @@ payments.post('/', requireAuth, async (c) => {
     metadata: { bookingId, method, amount: booking.totalPrice, currency: booking.currency },
   });
 
-  return c.json({ payment: captured, message: captureResult.message }, 201);
+  return c.json({ payment: serializePayment(captured), message: captureResult.message }, 201);
 });
 
 // Stripe doesn't fit the synchronous authorize/capture contract above — the
@@ -264,7 +284,7 @@ payments.post('/stripe/:paymentId/confirm', requireAuth, async (c) => {
     });
   }
 
-  return c.json({ payment: updated, stripeStatus: intent.status });
+  return c.json({ payment: serializePayment(updated), stripeStatus: intent.status });
 });
 
 // M-Pesa STK Push doesn't fit the synchronous authorize/capture contract
@@ -318,14 +338,19 @@ payments.post('/mpesa/stk-push', requireAuth, mpesaLimiter, async (c) => {
   return c.json({ paymentId: payment.id, customerMessage: stk.customerMessage }, 201);
 });
 
-// Public — Safaricom calls this directly, with no auth header. Correlated
-// back to a specific payment via the paymentId embedded in the callback
-// URL at STK-push time, then double-checked against the CheckoutRequestID
-// stored as that payment's reference — a forged callback would have to
-// guess both a real paymentId and its matching (long, Safaricom-generated)
-// CheckoutRequestID to do anything. Always acknowledges with Safaricom's
-// expected {ResultCode:0} shape regardless of what happened on our side —
-// otherwise Safaricom just keeps retrying.
+// Public — Safaricom calls this directly, with no auth header, and Daraja
+// has no callback-signing mechanism to verify the caller really is
+// Safaricom. So the posted body's own ResultCode/CallbackMetadata is never
+// trusted for the capture decision — anyone who learned a paymentId and
+// its matching CheckoutRequestID could otherwise POST a forged
+// `ResultCode: 0` here and get a free ride. Instead this treats the
+// callback purely as a "go check now" signal and re-asks Safaricom
+// directly for the real outcome, exactly like the polling fallback below
+// — the callback body is only used for its CallbackMetadata (receipt
+// number etc.), logged for the record, never for the status itself.
+// Always acknowledges with Safaricom's expected {ResultCode:0} shape
+// regardless of what happened on our side — otherwise Safaricom just
+// keeps retrying.
 payments.post('/mpesa/callback', async (c) => {
   const db = c.env.DB;
   const ack = () => c.json({ ResultCode: 0, ResultDesc: 'Accepted' });
@@ -339,7 +364,15 @@ payments.post('/mpesa/callback', async (c) => {
   if (!payment || payment.reference !== stkCallback.CheckoutRequestID) return ack();
   if (payment.status !== 'PENDING') return ack(); // already resolved (e.g. via a status poll) — don't double-process
 
-  if (stkCallback.ResultCode === 0) {
+  let result;
+  try {
+    result = await queryStkPushStatus({ checkoutRequestId: payment.reference, config: mpesaConfigFromEnv(c.env) });
+  } catch {
+    return ack(); // transient Safaricom error — the status poll will retry
+  }
+  if (result.pending) return ack();
+
+  if (result.success) {
     const meta = parseCallbackMetadata(stkCallback.CallbackMetadata?.Item);
     await updatePaymentStatus(db, payment.id, 'CAPTURED', payment.reference);
     await recordAuditEvent(db, {
@@ -354,7 +387,7 @@ payments.post('/mpesa/callback', async (c) => {
       eventType: 'payment.failed',
       entityType: 'payment',
       entityId: payment.id,
-      metadata: { bookingId: payment.booking_id, provider: 'mpesa', resultDesc: stkCallback.ResultDesc },
+      metadata: { bookingId: payment.booking_id, provider: 'mpesa', resultDesc: result.resultDesc },
     });
   }
 
@@ -372,11 +405,11 @@ payments.get('/mpesa/:paymentId/status', requireAuth, async (c) => {
   if (payment.payer_id !== authUser.id) throw Forbidden('You do not have access to this payment');
 
   if (payment.status !== 'PENDING' || !payment.reference) {
-    return c.json({ payment });
+    return c.json({ payment: serializePayment(payment) });
   }
 
   const result = await queryStkPushStatus({ checkoutRequestId: payment.reference, config: mpesaConfigFromEnv(c.env) });
-  if (result.pending) return c.json({ payment });
+  if (result.pending) return c.json({ payment: serializePayment(payment) });
 
   const nextStatus = result.success ? 'CAPTURED' : 'FAILED';
   const updated = await updatePaymentStatus(db, payment.id, nextStatus, payment.reference);
@@ -389,7 +422,7 @@ payments.get('/mpesa/:paymentId/status', requireAuth, async (c) => {
       metadata: { bookingId: payment.booking_id, provider: 'mpesa' },
     });
   }
-  return c.json({ payment: updated, resultDesc: result.resultDesc });
+  return c.json({ payment: serializePayment(updated), resultDesc: result.resultDesc });
 });
 
 payments.get('/booking/:bookingId', requireAuth, async (c) => {
@@ -399,5 +432,5 @@ payments.get('/booking/:bookingId', requireAuth, async (c) => {
   if (!booking) throw NotFound('Booking not found');
   if (booking.passengerId !== authUser.id) throw Forbidden('You do not have access to these payments');
   const { results } = await db.prepare('SELECT * FROM payments WHERE booking_id = ? ORDER BY created_at DESC').bind(c.req.param('bookingId')).all();
-  return c.json({ payments: results });
+  return c.json({ payments: results.map(serializePayment) });
 });

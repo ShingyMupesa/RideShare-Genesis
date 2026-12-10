@@ -295,30 +295,74 @@ describe('M-Pesa payment routes', () => {
     const payment = paymentsRes.body.payments.find((p) => p.id === paymentId);
     assert.equal(payment.status, 'PENDING');
     assert.equal(payment.method, 'mpesa');
-    assert.equal(payment.reference, checkoutRequestId);
+    // The CheckoutRequestID is never sent to the client — it's the value
+    // /mpesa/callback treats as a shared secret proving Safaricom is the
+    // real caller, so leaking it here would let anyone who can read their
+    // own payment forge their own callback (see the dedicated test below).
+    assert.equal(payment.reference, undefined);
   });
 
-  test('the callback captures the payment on a successful result, keyed by paymentId + matching CheckoutRequestID', async () => {
-    const res = await request(app)
-      .post(`/api/payments/mpesa/callback?paymentId=${paymentId}`)
-      .send({
-        Body: {
-          stkCallback: {
-            MerchantRequestID: 'mr_1',
-            CheckoutRequestID: checkoutRequestId,
-            ResultCode: 0,
-            ResultDesc: 'The service request is processed successfully.',
-            CallbackMetadata: {
-              Item: [
-                { Name: 'Amount', Value: 300 },
-                { Name: 'MpesaReceiptNumber', Value: 'NLJ7RT61SV' },
-                { Name: 'TransactionDate', Value: 20260902102115 },
-                { Name: 'PhoneNumber', Value: 254712345678 },
-              ],
+  test('the callback re-verifies with Safaricom before capturing — a forged ResultCode: 0 alone does nothing', async () => {
+    // The callback body claims success, but it's never trusted on its own:
+    // the handler re-asks Safaricom via queryStkPushStatus using the
+    // CheckoutRequestID it already has server-side, and only Safaricom's
+    // own answer decides the outcome. Here Safaricom still says "pending"
+    // (the realistic case for someone who forged the callback without the
+    // real customer ever approving the push) — so capture must not happen.
+    const res = await withMockedFetch(async (url) => {
+      if (String(url).includes('/oauth/v1/generate')) return { ok: true, json: async () => ({ access_token: 'tok' }) };
+      if (String(url).includes('/stkpushquery/v1/query')) return { ok: true, json: async () => ({ errorCode: '500.001.1001', errorMessage: 'processing' }) };
+      throw new Error(`Unexpected fetch to ${url}`);
+    }, () =>
+      request(app)
+        .post(`/api/payments/mpesa/callback?paymentId=${paymentId}`)
+        .send({
+          Body: {
+            stkCallback: {
+              MerchantRequestID: 'mr_1',
+              CheckoutRequestID: checkoutRequestId,
+              ResultCode: 0,
+              ResultDesc: 'The service request is processed successfully.',
+              CallbackMetadata: { Item: [{ Name: 'Amount', Value: 300 }, { Name: 'MpesaReceiptNumber', Value: 'FORGED123' }] },
             },
           },
-        },
-      });
+        })
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.body.ResultCode, 0); // still acks Safaricom's expected shape
+
+    const paymentsRes = await request(app).get(`/api/payments/booking/${kesBookingId}`).set('Authorization', `Bearer ${riderToken}`);
+    const payment = paymentsRes.body.payments.find((p) => p.id === paymentId);
+    assert.equal(payment.status, 'PENDING'); // not CAPTURED — Safaricom never actually confirmed it
+  });
+
+  test('the callback captures the payment once Safaricom itself confirms success', async () => {
+    const res = await withMockedFetch(async (url) => {
+      if (String(url).includes('/oauth/v1/generate')) return { ok: true, json: async () => ({ access_token: 'tok' }) };
+      if (String(url).includes('/stkpushquery/v1/query')) return { ok: true, json: async () => ({ ResultCode: 0, ResultDesc: 'The service request is processed successfully.' }) };
+      throw new Error(`Unexpected fetch to ${url}`);
+    }, () =>
+      request(app)
+        .post(`/api/payments/mpesa/callback?paymentId=${paymentId}`)
+        .send({
+          Body: {
+            stkCallback: {
+              MerchantRequestID: 'mr_1',
+              CheckoutRequestID: checkoutRequestId,
+              ResultCode: 0,
+              ResultDesc: 'The service request is processed successfully.',
+              CallbackMetadata: {
+                Item: [
+                  { Name: 'Amount', Value: 300 },
+                  { Name: 'MpesaReceiptNumber', Value: 'NLJ7RT61SV' },
+                  { Name: 'TransactionDate', Value: 20260902102115 },
+                  { Name: 'PhoneNumber', Value: 254712345678 },
+                ],
+              },
+            },
+          },
+        })
+    );
     assert.equal(res.status, 200);
     assert.equal(res.body.ResultCode, 0);
 
@@ -344,19 +388,26 @@ describe('M-Pesa payment routes', () => {
     assert.equal(payment.status, 'CAPTURED');
   });
 
-  test('a failed STK push result marks the payment FAILED', async () => {
+  test('a failed STK push result marks the payment FAILED once Safaricom confirms the failure', async () => {
     // Seeded directly via the repository (bypassing the rate-limited
-    // stk-push route, which is already exercised end-to-end above) — this
-    // test is only about what /callback does with a non-zero ResultCode.
+    // stk-push route, which is already exercised end-to-end above). The
+    // callback body's own ResultCode is cosmetic now — Safaricom's
+    // queryStkPushStatus answer is what actually decides the outcome.
     const failedCheckoutId = 'ws_CO_route_test_failed';
     const seeded = Payments.createPayment({ bookingId: kesBookingId, payerId: riderId, method: 'mpesa', amount: 300, currency: 'KES', commissionRate: 0 });
     Payments.updatePaymentStatus(seeded.id, 'PENDING', failedCheckoutId);
 
-    await request(app)
-      .post(`/api/payments/mpesa/callback?paymentId=${seeded.id}`)
-      .send({
-        Body: { stkCallback: { CheckoutRequestID: failedCheckoutId, ResultCode: 1032, ResultDesc: 'Request cancelled by user' } },
-      });
+    await withMockedFetch(async (url) => {
+      if (String(url).includes('/oauth/v1/generate')) return { ok: true, json: async () => ({ access_token: 'tok' }) };
+      if (String(url).includes('/stkpushquery/v1/query')) return { ok: true, json: async () => ({ ResultCode: 1032, ResultDesc: 'Request cancelled by user' }) };
+      throw new Error(`Unexpected fetch to ${url}`);
+    }, () =>
+      request(app)
+        .post(`/api/payments/mpesa/callback?paymentId=${seeded.id}`)
+        .send({
+          Body: { stkCallback: { CheckoutRequestID: failedCheckoutId, ResultCode: 1032, ResultDesc: 'Request cancelled by user' } },
+        })
+    );
 
     const paymentsRes = await request(app).get(`/api/payments/booking/${kesBookingId}`).set('Authorization', `Bearer ${riderToken}`);
     const payment = paymentsRes.body.payments.find((p) => p.id === seeded.id);

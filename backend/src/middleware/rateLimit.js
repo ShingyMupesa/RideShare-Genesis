@@ -38,6 +38,16 @@ export const deletionRequestLimiter = limiter({
   message: 'Too many account deletion requests. Please try again later.',
 });
 
+// The reset token itself is a 256-bit random value (see resetToken.js), so
+// this isn't the only thing standing between an attacker and a guessed
+// token — but a cheap, obvious backstop against hammering the endpoint is
+// still worth having, consistent with every other sensitive POST here.
+export const resetPasswordLimiter = limiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: 'Too many password reset attempts. Please try again later.',
+});
+
 export const assistantLimiter = limiter({
   windowMs: 60 * 1000,
   max: 20,

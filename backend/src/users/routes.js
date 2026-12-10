@@ -7,7 +7,8 @@ import { recordFunnelEvent } from '../tracking/funnelEvents.js';
 import * as Users from './repository.js';
 import { generateResetToken, hashResetToken } from './resetToken.js';
 import { sendEmail, resetPasswordEmailHtml, confirmDeletionEmailHtml } from '../email/resend.js';
-import { loginLimiter, registerLimiter, forgotPasswordLimiter, deletionRequestLimiter } from '../middleware/rateLimit.js';
+import { loginLimiter, registerLimiter, forgotPasswordLimiter, deletionRequestLimiter, resetPasswordLimiter } from '../middleware/rateLimit.js';
+import { ensureLoginGuardTable, isLoginLocked, recordLoginFailure, clearLoginFailures, LOCKOUT_MINUTES } from './loginGuard.js';
 import {
   deleteAccount,
   generateDeletionToken,
@@ -64,11 +65,26 @@ router.post(
     const { email, password } = req.body || {};
     if (!email || !password) throw BadRequest('Email and password are required');
 
+    ensureLoginGuardTable();
     const user = Users.findUserByEmail(email.toLowerCase());
-    if (!user) throw Unauthorized('Invalid email or password');
+    if (!user) {
+      // Dummy hash, real bcrypt work — a nonexistent email must take the
+      // same time as a wrong password for a real one, or the response
+      // time alone tells an attacker which emails have accounts.
+      await bcrypt.compare(password, '$2a$10$vZSv/bCwRjE/e5/pqcw8VurSd/CRgFM7RcC14GnDofpX25ePmd4s2');
+      throw Unauthorized('Invalid email or password');
+    }
+
+    if (isLoginLocked(user.id)) {
+      throw Unauthorized(`Too many failed attempts. Sign-in for this account is locked for up to ${LOCKOUT_MINUTES} minutes.`);
+    }
 
     const valid = await bcrypt.compare(password, user.password_hash);
-    if (!valid) throw Unauthorized('Invalid email or password');
+    if (!valid) {
+      recordLoginFailure(user.id);
+      throw Unauthorized('Invalid email or password');
+    }
+    clearLoginFailures(user.id);
 
     const profile = Users.getProfile(user.id);
     const token = signToken(user);
@@ -120,6 +136,7 @@ router.post(
 
 router.post(
   '/reset-password',
+  resetPasswordLimiter,
   asyncHandler(async (req, res) => {
     const { token, newPassword } = req.body || {};
     if (!token) throw BadRequest('token is required');

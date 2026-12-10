@@ -60,7 +60,12 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/*", "!/assets/*"]
 
 [vars]
-CLIENT_ORIGIN = "*"
+# Pinned to the real origin rather than "*": the SPA and the API are served
+# from this same Worker/domain in production (see [assets] above), so
+# nothing legitimate needs cross-origin access, and local dev proxies /api
+# through Vite's dev server (same-origin from the browser's point of view —
+# see frontend/vite.config.js) rather than relying on CORS at all.
+CLIENT_ORIGIN = "https://ridesharegenesis.app"
 PAYMENTS_MODE = "sandbox"
 JWT_EXPIRES_IN_SECONDS = "604800"
 # Platform commission, as a percent (e.g. "10" = 10%). Live at 10%; Pro

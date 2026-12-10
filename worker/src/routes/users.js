@@ -8,7 +8,8 @@ import { recordFunnelEvent } from '../lib/funnelEvents.js';
 import { recordSignupAttribution } from '../lib/referrals.js';
 import { generateResetToken, hashResetToken } from '../lib/resetToken.js';
 import { sendEmail, resetPasswordEmailHtml, confirmDeletionEmailHtml } from '../lib/resend.js';
-import { loginLimiter, registerLimiter, forgotPasswordLimiter, deletionRequestLimiter } from '../lib/rateLimit.js';
+import { loginLimiter, registerLimiter, forgotPasswordLimiter, deletionRequestLimiter, resetPasswordLimiter } from '../lib/rateLimit.js';
+import { ensureLoginGuardTable, isLoginLocked, recordLoginFailure, clearLoginFailures, LOCKOUT_MINUTES } from '../lib/loginGuard.js';
 import {
   deleteAccount,
   generateDeletionToken,
@@ -133,11 +134,26 @@ users.post('/login', loginLimiter, async (c) => {
   if (!email || !password) throw BadRequest('Email and password are required');
 
   const db = c.env.DB;
+  await ensureLoginGuardTable(db);
   const user = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email.toLowerCase()).first();
-  if (!user) throw Unauthorized('Invalid email or password');
+  if (!user) {
+    // Dummy hash, real bcrypt work — a nonexistent email must take the same
+    // time as a wrong password for a real one, or the response time alone
+    // tells an attacker which emails have accounts.
+    await bcrypt.compare(password, '$2a$10$vZSv/bCwRjE/e5/pqcw8VurSd/CRgFM7RcC14GnDofpX25ePmd4s2');
+    throw Unauthorized('Invalid email or password');
+  }
+
+  if (await isLoginLocked(db, user.id)) {
+    throw Unauthorized(`Too many failed attempts. Sign-in for this account is locked for up to ${LOCKOUT_MINUTES} minutes.`);
+  }
 
   const valid = await bcrypt.compare(password, user.password_hash);
-  if (!valid) throw Unauthorized('Invalid email or password');
+  if (!valid) {
+    await recordLoginFailure(db, user.id);
+    throw Unauthorized('Invalid email or password');
+  }
+  await clearLoginFailures(db, user.id);
 
   const profile = await getProfile(db, user.id);
   const token = await signToken(c.env, user);
@@ -201,7 +217,7 @@ users.post('/forgot-password', forgotPasswordLimiter, async (c) => {
   return c.json(genericResponse);
 });
 
-users.post('/reset-password', async (c) => {
+users.post('/reset-password', resetPasswordLimiter, async (c) => {
   const db = c.env.DB;
   const body = await c.req.json().catch(() => ({}));
   const { token, newPassword } = body;

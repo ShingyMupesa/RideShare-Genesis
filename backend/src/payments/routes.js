@@ -15,6 +15,26 @@ import { debitForCashCommission, isDriverInGracePeriod } from '../driverBalance/
 
 export const router = Router();
 
+// `reference` holds the provider's own transaction id — for M-Pesa, the
+// CheckoutRequestID that /mpesa/callback treats as a shared secret proving
+// the caller actually is Safaricom. Never send it (or other internal
+// columns like payer_id/provider) to the client; this is the only shape a
+// payment should ever leave the server in.
+function serializePayment(p) {
+  return {
+    id: p.id,
+    bookingId: p.booking_id,
+    method: p.method,
+    amount: p.amount,
+    currency: p.currency,
+    status: p.status,
+    commission_rate: p.commission_rate,
+    commission_amount: p.commission_amount,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+  };
+}
+
 function mpesaConfigFromEnv() {
   return {
     consumerKey: process.env.MPESA_CONSUMER_KEY,
@@ -114,7 +134,7 @@ router.post(
     if (!authResult.success) {
       const failed = Payments.updatePaymentStatus(payment.id, 'FAILED', authResult.reference);
       recordAuditEvent({ actorId: req.user.id, eventType: 'payment.failed', entityType: 'payment', entityId: payment.id, metadata: { bookingId, method } });
-      return res.status(402).json({ payment: failed, message: authResult.message });
+      return res.status(402).json({ payment: serializePayment(failed), message: authResult.message });
     }
 
     Payments.updatePaymentStatus(payment.id, 'AUTHORIZED', authResult.reference);
@@ -139,7 +159,7 @@ router.post(
       metadata: { bookingId, method, amount: booking.totalPrice, currency: booking.currency },
     });
 
-    res.status(201).json({ payment: captured, message: captureResult.message });
+    res.status(201).json({ payment: serializePayment(captured), message: captureResult.message });
   })
 );
 
@@ -219,7 +239,7 @@ router.post(
       });
     }
 
-    res.json({ payment: updated, stripeStatus: intent.status });
+    res.json({ payment: serializePayment(updated), stripeStatus: intent.status });
   })
 );
 
@@ -276,14 +296,19 @@ router.post(
   })
 );
 
-// Public — Safaricom calls this directly, with no auth header. Correlated
-// back to a specific payment via the paymentId embedded in the callback
-// URL at STK-push time, then double-checked against the CheckoutRequestID
-// stored as that payment's reference — a forged callback would have to
-// guess both a real paymentId and its matching (long, Safaricom-generated)
-// CheckoutRequestID to do anything. Always acknowledges with Safaricom's
-// expected {ResultCode:0} shape regardless of what happened on our side —
-// otherwise Safaricom just keeps retrying.
+// Public — Safaricom calls this directly, with no auth header, and Daraja
+// has no callback-signing mechanism to verify the caller really is
+// Safaricom. So the posted body's own ResultCode/CallbackMetadata is never
+// trusted for the capture decision — anyone who learned a paymentId and
+// its matching CheckoutRequestID could otherwise POST a forged
+// `ResultCode: 0` here and get a free ride. Instead this treats the
+// callback purely as a "go check now" signal and re-asks Safaricom
+// directly for the real outcome, exactly like the polling fallback below
+// — the callback body is only used for its CallbackMetadata (receipt
+// number etc.), logged for the record, never for the status itself.
+// Always acknowledges with Safaricom's expected {ResultCode:0} shape
+// regardless of what happened on our side — otherwise Safaricom just
+// keeps retrying.
 router.post(
   '/mpesa/callback',
   asyncHandler(async (req, res) => {
@@ -297,7 +322,15 @@ router.post(
     if (!payment || payment.reference !== stkCallback.CheckoutRequestID) return ack();
     if (payment.status !== 'PENDING') return ack(); // already resolved (e.g. via a status poll) — don't double-process
 
-    if (stkCallback.ResultCode === 0) {
+    let result;
+    try {
+      result = await queryStkPushStatus({ checkoutRequestId: payment.reference, config: mpesaConfigFromEnv() });
+    } catch {
+      return ack(); // transient Safaricom error — the status poll will retry
+    }
+    if (result.pending) return ack();
+
+    if (result.success) {
       const meta = parseCallbackMetadata(stkCallback.CallbackMetadata?.Item);
       Payments.updatePaymentStatus(payment.id, 'CAPTURED', payment.reference);
       recordAuditEvent({
@@ -312,7 +345,7 @@ router.post(
         eventType: 'payment.failed',
         entityType: 'payment',
         entityId: payment.id,
-        metadata: { bookingId: payment.booking_id, provider: 'mpesa', resultDesc: stkCallback.ResultDesc },
+        metadata: { bookingId: payment.booking_id, provider: 'mpesa', resultDesc: result.resultDesc },
       });
     }
 
@@ -332,11 +365,11 @@ router.get(
     if (payment.payer_id !== req.user.id) throw Forbidden('You do not have access to this payment');
 
     if (payment.status !== 'PENDING' || !payment.reference) {
-      return res.json({ payment });
+      return res.json({ payment: serializePayment(payment) });
     }
 
     const result = await queryStkPushStatus({ checkoutRequestId: payment.reference, config: mpesaConfigFromEnv() });
-    if (result.pending) return res.json({ payment });
+    if (result.pending) return res.json({ payment: serializePayment(payment) });
 
     const nextStatus = result.success ? 'CAPTURED' : 'FAILED';
     const updated = Payments.updatePaymentStatus(payment.id, nextStatus, payment.reference);
@@ -349,7 +382,7 @@ router.get(
         metadata: { bookingId: payment.booking_id, provider: 'mpesa' },
       });
     }
-    res.json({ payment: updated, resultDesc: result.resultDesc });
+    res.json({ payment: serializePayment(updated), resultDesc: result.resultDesc });
   })
 );
 
@@ -361,6 +394,6 @@ router.get(
     if (!booking) throw NotFound('Booking not found');
     if (booking.passengerId !== req.user.id) throw Forbidden('You do not have access to these payments');
     const payments = Payments.listPaymentsForBooking(req.params.bookingId);
-    res.json({ payments });
+    res.json({ payments: payments.map(serializePayment) });
   })
 );

@@ -64,6 +64,21 @@ app.use('*', async (c, next) => {
   return corsMiddleware(c, next);
 });
 
+// Baseline security headers on every response, app-wide (the admin screens
+// already set their own frame/CSP headers on top of these — see
+// routes/admin/index.js). No Content-Security-Policy here deliberately:
+// Stripe Elements needs js.stripe.com script/frame access and a wrong CSP
+// fails closed (breaks real payments) rather than open, so that needs its
+// own dedicated pass against every resource the SPA actually loads.
+app.use('*', async (c, next) => {
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  c.header('Permissions-Policy', 'geolocation=(self), camera=(), microphone=(), payment=(self)');
+});
+
 app.get('/api/health', (c) => c.json({ status: 'ok', service: 'rideshare-genesis-worker', time: new Date().toISOString() }));
 
 app.route('/api/users', users);

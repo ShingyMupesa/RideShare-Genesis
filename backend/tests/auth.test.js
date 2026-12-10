@@ -79,6 +79,61 @@ describe('auth + profile', () => {
     assert.equal(res.status, 401);
   });
 
+  test('rejects a nonexistent email the same way as a wrong password, with no detail leaked', async () => {
+    const res = await request(app).post('/api/users/login').send({
+      email: 'nobody-at-all@example.com',
+      password: 'whatever123',
+    });
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error.message, 'Invalid email or password');
+  });
+
+  test('locks an account out after repeated wrong passwords, independent of which IP is asking', async () => {
+    await request(app).post('/api/users/register').send({
+      email: 'lockout@example.com',
+      password: 'supersecret1',
+      fullName: 'Lockout Target',
+      acceptedTerms: true,
+    });
+
+    let lastRes;
+    for (let i = 0; i < 5; i++) {
+      lastRes = await request(app).post('/api/users/login').send({ email: 'lockout@example.com', password: 'wrongpassword' });
+      assert.equal(lastRes.status, 401);
+    }
+
+    // The 6th attempt — even with the CORRECT password — is locked out.
+    const lockedRes = await request(app).post('/api/users/login').send({ email: 'lockout@example.com', password: 'supersecret1' });
+    assert.equal(lockedRes.status, 401);
+    assert.match(lockedRes.body.error.message, /locked/i);
+
+    // A different account is entirely unaffected by another account's lockout.
+    const otherRes = await request(app).post('/api/users/login').send({ email: 'login@example.com', password: 'supersecret1' });
+    assert.equal(otherRes.status, 200);
+  });
+
+  test('a successful login clears any prior failed-attempt count', async () => {
+    await request(app).post('/api/users/register').send({
+      email: 'resets-ok@example.com',
+      password: 'supersecret1',
+      fullName: 'Resets Ok',
+      acceptedTerms: true,
+    });
+
+    // Two failures, then a real success — should not be anywhere near locked.
+    await request(app).post('/api/users/login').send({ email: 'resets-ok@example.com', password: 'nope' });
+    await request(app).post('/api/users/login').send({ email: 'resets-ok@example.com', password: 'nope' });
+    const okRes = await request(app).post('/api/users/login').send({ email: 'resets-ok@example.com', password: 'supersecret1' });
+    assert.equal(okRes.status, 200);
+
+    // Failures since that success start counting from zero again.
+    for (let i = 0; i < 4; i++) {
+      await request(app).post('/api/users/login').send({ email: 'resets-ok@example.com', password: 'nope' });
+    }
+    const stillOkRes = await request(app).post('/api/users/login').send({ email: 'resets-ok@example.com', password: 'supersecret1' });
+    assert.equal(stillOkRes.status, 200);
+  });
+
   test('updates profile preferences and Decision DNA weights', async () => {
     const reg = await request(app).post('/api/users/register').send({
       email: 'profile@example.com',

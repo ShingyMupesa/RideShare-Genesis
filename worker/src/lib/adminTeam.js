@@ -144,7 +144,11 @@ export async function signAdminSession(env, { userId, sessionVersion }) {
  */
 export async function resolveAdminPrincipal(c) {
   const db = c.env.DB;
-  const supplied = c.req.header('x-admin-token') || c.req.query('token');
+  // Header only, never a query string: every admin client call already
+  // sends it that way, and a query param would otherwise sit in server
+  // access logs, browser history and Referer headers for a value that's
+  // effectively a bearer credential.
+  const supplied = c.req.header('x-admin-token');
   if (!supplied) return null;
 
   if (c.env.ADMIN_TOKEN && timingSafeEqual(supplied, c.env.ADMIN_TOKEN)) {
