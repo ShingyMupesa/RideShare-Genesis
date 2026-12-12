@@ -10,6 +10,7 @@ import { estimateBookingImpact } from '../lib/impact.js';
 import { getProfile } from './users.js';
 import { notifyUser } from '../lib/notify.js';
 import { recordFunnelEvent } from '../lib/funnelEvents.js';
+import { finalizePayment } from '../lib/paymentSettlement.js';
 
 export const bookings = new Hono();
 
@@ -210,5 +211,36 @@ bookings.post('/:id/confirm', requireAuth, transitionRoute('CONFIRMED', { requir
 bookings.post('/:id/start', requireAuth, transitionRoute('IN_PROGRESS', {}));
 bookings.post('/:id/complete', requireAuth, transitionRoute('COMPLETED', {}));
 bookings.post('/:id/cancel', requireAuth, transitionRoute('CANCELLED', { seatEffect: 'restore' }));
+
+// Passenger's "Everything is OK" — settles this booking's payment(s) right
+// away instead of waiting out the confirmation window (see
+// lib/paymentSettlement.js). Only the passenger can do this (it's their
+// confirmation to give), and only once the ride is actually COMPLETED.
+// Settling a payment already settled, or one frozen by an open dispute, is
+// a harmless no-op — finalizePayment only ever moves a 'pending' row.
+bookings.post('/:id/confirm-completion', requireAuth, async (c) => {
+  const db = c.env.DB;
+  const authUser = c.get('user');
+  const booking = await getBookingById(db, c.req.param('id'));
+  if (!booking) throw NotFound('Booking not found');
+  if (booking.passengerId !== authUser.id) throw Forbidden('Only the passenger can confirm this booking');
+  if (booking.status !== 'COMPLETED') throw BadRequest('This booking is not completed yet');
+
+  const { results } = await db.prepare('SELECT id FROM payments WHERE booking_id = ?').bind(booking.id).all();
+  let settled = 0;
+  for (const row of results) {
+    if (await finalizePayment(db, c.env, row.id)) settled += 1;
+  }
+
+  await recordAuditEvent(db, {
+    actorId: authUser.id,
+    eventType: 'booking.completion_confirmed',
+    entityType: 'booking',
+    entityId: booking.id,
+    metadata: { paymentsSettled: settled },
+  });
+
+  return c.json({ booking, paymentsSettled: settled });
+});
 
 export { getBookingById };

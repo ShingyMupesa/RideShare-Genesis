@@ -6,6 +6,7 @@ import * as Payments from '../payments/repository.js';
 import { assertBookingAccess } from '../messaging/routes.js';
 import { recordAuditEvent } from '../governance/auditLog.js';
 import { refundPayment } from '../payments/stripe.js';
+import { markDisputed, markReversed, finalizePayment } from '../payments/settlement.js';
 
 export const router = Router();
 
@@ -50,6 +51,14 @@ router.post(
       description: String(description).trim(),
       paymentId: latestPayment?.id || null,
     });
+
+    // Freezes the confirmation window (see payments/settlement.js) — a
+    // payment still 'pending' won't be auto-settled by the sweep, or
+    // settled by the passenger's own "Everything is OK", while this
+    // dispute is open. A no-op if the payment already settled before the
+    // dispute landed; it proceeds against a finalized payment instead,
+    // same as always.
+    if (latestPayment) markDisputed(latestPayment.id);
 
     recordAuditEvent({
       actorId: req.user.id,
@@ -125,7 +134,15 @@ router.post(
           }
         }
         refundedPayment = Payments.updatePaymentStatus(payment.id, 'REFUNDED', payment.reference);
+        // The commission debit this payment was holding (see
+        // payments/settlement.js) never happens — the dispute was upheld.
+        markReversed(payment.id);
       }
+    } else if ((resolution === 'resolved_denied' || resolution === 'resolved_other') && dispute.paymentId) {
+      // The dispute didn't hold up — release the payment from its freeze
+      // and settle it now rather than making the driver wait out the rest
+      // of the original confirmation window.
+      finalizePayment(dispute.paymentId);
     }
 
     const updated = Disputes.resolveDispute(req.params.id, { status: resolution, resolutionNote, resolvedBy });

@@ -10,6 +10,8 @@ import { estimateBookingImpact } from '../utils/impact.js';
 import { notifyUser } from '../push/notify.js';
 import { db } from '../db/connection.js';
 import { recordFunnelEvent } from '../tracking/funnelEvents.js';
+import * as Payments from '../payments/repository.js';
+import { finalizePayment } from '../payments/settlement.js';
 
 export const router = Router();
 
@@ -176,6 +178,37 @@ router.post('/:id/start', requireAuth, transitionHandler('IN_PROGRESS', {}));
 
 // Trip ends.
 router.post('/:id/complete', requireAuth, transitionHandler('COMPLETED', {}));
+
+// Passenger's "Everything is OK" — settles this booking's payment(s) right
+// away instead of waiting out the confirmation window (see
+// payments/settlement.js). Only the passenger can do this (it's their
+// confirmation to give), and only once the ride is actually COMPLETED.
+// Settling a payment already settled, or one frozen by an open dispute, is
+// a harmless no-op — finalizePayment only ever moves a 'pending' row.
+router.post(
+  '/:id/confirm-completion',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const booking = Bookings.getBookingById(req.params.id);
+    if (!booking) throw NotFound('Booking not found');
+    if (booking.passengerId !== req.user.id) throw Forbidden('Only the passenger can confirm this booking');
+    if (booking.status !== 'COMPLETED') throw BadRequest('This booking is not completed yet');
+
+    const settled = Payments.listPaymentsForBooking(booking.id)
+      .map((p) => finalizePayment(p.id))
+      .filter(Boolean);
+
+    recordAuditEvent({
+      actorId: req.user.id,
+      eventType: 'booking.completion_confirmed',
+      entityType: 'booking',
+      entityId: booking.id,
+      metadata: { paymentsSettled: settled.length },
+    });
+
+    res.json({ booking, paymentsSettled: settled.length });
+  })
+);
 
 // Cancellable by either party from any non-terminal state.
 router.post('/:id/cancel', requireAuth, transitionHandler('CANCELLED', { seatEffect: 'restore' }));

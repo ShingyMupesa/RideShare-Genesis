@@ -22,6 +22,10 @@ const PLATFORM_SETTINGS = {
   driver_balance_block_threshold: { fallback: () => '0' },
   driver_grace_free_rides: { fallback: () => '5' },
   driver_grace_days: { fallback: () => '7' },
+  // How long a captured payment sits "pending confirmation" before a
+  // passenger's "everything is OK" or a filed dispute — or, absent either,
+  // the daily sweep auto-settles it (see payments/settlement.js).
+  payment_confirmation_window_days: { fallback: () => '2' },
 };
 const PLATFORM_SETTINGS_KEYS = Object.keys(PLATFORM_SETTINGS);
 

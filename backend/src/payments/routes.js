@@ -11,7 +11,8 @@ import { mpesaLimiter } from '../middleware/rateLimit.js';
 import { getSetting } from '../governance/platformSettings.js';
 import { subscriberCommissionPct } from '../driverBilling/repository.js';
 import { getJourneyById } from '../journeys/repository.js';
-import { debitForCashCommission, isDriverInGracePeriod } from '../driverBalance/repository.js';
+import { isDriverInGracePeriod } from '../driverBalance/repository.js';
+import { markPendingConfirmation } from './settlement.js';
 
 export const router = Router();
 
@@ -30,6 +31,9 @@ function serializePayment(p) {
     status: p.status,
     commission_rate: p.commission_rate,
     commission_amount: p.commission_amount,
+    settlementStatus: p.settlement_status,
+    confirmationDeadline: p.confirmation_deadline,
+    settledAt: p.settled_at,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
   };
@@ -139,16 +143,16 @@ router.post(
 
     Payments.updatePaymentStatus(payment.id, 'AUTHORIZED', authResult.reference);
     const captureResult = await provider.capture({ amount: booking.totalPrice, currency: booking.currency });
-    const captured = Payments.updatePaymentStatus(payment.id, captureResult.status, captureResult.reference);
+    let captured = Payments.updatePaymentStatus(payment.id, captureResult.status, captureResult.reference);
 
     // Cash never touches the platform, so there's nothing to take the
     // commission *from* the way a real Stripe/M-Pesa capture would be —
-    // debit the driver's prepaid balance instead (see driverBalance/).
-    if (method === 'cash' && captured.status === 'CAPTURED' && captured.commission_amount > 0) {
-      const journey = getJourneyById(booking.journeyId);
-      if (journey?.ownerId) {
-        debitForCashCommission({ driverUserId: journey.ownerId, currency: booking.currency, amount: captured.commission_amount, bookingId });
-      }
+    // the driver's prepaid balance is debited instead (see
+    // driverBalance/) — but not yet: the debit is deferred to settlement
+    // (see settlement.js) so a ride disputed shortly after completion
+    // never has to be reversed after the fact.
+    if (captured.status === 'CAPTURED') {
+      captured = markPendingConfirmation(payment.id);
     }
 
     recordAuditEvent({
@@ -227,9 +231,10 @@ router.post(
     if (intent.status === 'succeeded') nextStatus = 'CAPTURED';
     else if (['canceled', 'requires_payment_method'].includes(intent.status)) nextStatus = 'FAILED';
 
-    const updated = nextStatus !== payment.status ? Payments.updatePaymentStatus(payment.id, nextStatus, payment.reference) : payment;
+    let updated = nextStatus !== payment.status ? Payments.updatePaymentStatus(payment.id, nextStatus, payment.reference) : payment;
 
     if (nextStatus === 'CAPTURED' && payment.status !== 'CAPTURED') {
+      updated = markPendingConfirmation(payment.id);
       recordAuditEvent({
         actorId: req.user.id,
         eventType: 'payment.captured',
@@ -333,6 +338,7 @@ router.post(
     if (result.success) {
       const meta = parseCallbackMetadata(stkCallback.CallbackMetadata?.Item);
       Payments.updatePaymentStatus(payment.id, 'CAPTURED', payment.reference);
+      markPendingConfirmation(payment.id);
       recordAuditEvent({
         eventType: 'payment.captured',
         entityType: 'payment',
@@ -372,8 +378,9 @@ router.get(
     if (result.pending) return res.json({ payment: serializePayment(payment) });
 
     const nextStatus = result.success ? 'CAPTURED' : 'FAILED';
-    const updated = Payments.updatePaymentStatus(payment.id, nextStatus, payment.reference);
+    let updated = Payments.updatePaymentStatus(payment.id, nextStatus, payment.reference);
     if (nextStatus === 'CAPTURED') {
+      updated = markPendingConfirmation(payment.id);
       recordAuditEvent({
         actorId: req.user.id,
         eventType: 'payment.captured',

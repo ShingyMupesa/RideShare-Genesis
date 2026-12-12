@@ -10,7 +10,8 @@ import { initiateStkPush, queryStkPushStatus, parseCallbackMetadata } from '../l
 import { mpesaLimiter } from '../lib/rateLimit.js';
 import { ensurePlatformSettingsTable, getSetting } from '../lib/platformSettings.js';
 import { subscriberCommissionPct } from './driverBilling.js';
-import { debitForCashCommission, isDriverInGracePeriod } from './driverBalance.js';
+import { isDriverInGracePeriod } from './driverBalance.js';
+import { markPendingConfirmation } from '../lib/paymentSettlement.js';
 
 export const payments = new Hono();
 
@@ -125,6 +126,9 @@ function serializePayment(p) {
     status: p.status,
     commission_rate: p.commission_rate,
     commission_amount: p.commission_amount,
+    settlementStatus: p.settlement_status,
+    confirmationDeadline: p.confirmation_deadline,
+    settledAt: p.settled_at,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
   };
@@ -178,24 +182,16 @@ payments.post('/', requireAuth, async (c) => {
 
   await updatePaymentStatus(db, payment.id, 'AUTHORIZED', authResult.reference);
   const captureResult = await provider.capture({ amount: booking.totalPrice, currency: booking.currency });
-  const captured = await updatePaymentStatus(db, payment.id, captureResult.status, captureResult.reference);
+  let captured = await updatePaymentStatus(db, payment.id, captureResult.status, captureResult.reference);
 
   // Cash never touches the platform, so there's nothing to take the
-  // commission *from* the way a real Stripe/M-Pesa capture would be —
-  // debit the driver's prepaid balance instead (see driverBalance.js).
-  // Card/mobile_money/wallet are the sandbox-only providers in
-  // providers.js (never real money), so this never double-charges a
-  // driver who was actually paid out by a real provider.
-  if (method === 'cash' && captured.status === 'CAPTURED' && captured.commission_amount > 0) {
-    const journey = await db.prepare('SELECT owner_id FROM journeys WHERE id = ?').bind(booking.journeyId).first();
-    if (journey?.owner_id) {
-      await debitForCashCommission(db, {
-        driverUserId: journey.owner_id,
-        currency: booking.currency,
-        amount: captured.commission_amount,
-        bookingId,
-      });
-    }
+  // commission *from* the way a real Stripe/M-Pesa capture would be — the
+  // driver's prepaid balance is debited instead (see driverBalance.js) —
+  // but not yet: the debit is deferred to settlement (see
+  // lib/paymentSettlement.js) so a ride disputed shortly after completion
+  // never has to be reversed after the fact.
+  if (captured.status === 'CAPTURED') {
+    captured = await markPendingConfirmation(db, c.env, payment.id);
   }
 
   await recordAuditEvent(db, {
@@ -272,9 +268,10 @@ payments.post('/stripe/:paymentId/confirm', requireAuth, async (c) => {
   if (intent.status === 'succeeded') nextStatus = 'CAPTURED';
   else if (['canceled', 'requires_payment_method'].includes(intent.status)) nextStatus = 'FAILED';
 
-  const updated = nextStatus !== payment.status ? await updatePaymentStatus(db, payment.id, nextStatus, payment.reference) : payment;
+  let updated = nextStatus !== payment.status ? await updatePaymentStatus(db, payment.id, nextStatus, payment.reference) : payment;
 
   if (nextStatus === 'CAPTURED' && payment.status !== 'CAPTURED') {
+    updated = await markPendingConfirmation(db, c.env, payment.id);
     await recordAuditEvent(db, {
       actorId: authUser.id,
       eventType: 'payment.captured',
@@ -375,6 +372,7 @@ payments.post('/mpesa/callback', async (c) => {
   if (result.success) {
     const meta = parseCallbackMetadata(stkCallback.CallbackMetadata?.Item);
     await updatePaymentStatus(db, payment.id, 'CAPTURED', payment.reference);
+    await markPendingConfirmation(db, c.env, payment.id);
     await recordAuditEvent(db, {
       eventType: 'payment.captured',
       entityType: 'payment',
@@ -412,8 +410,9 @@ payments.get('/mpesa/:paymentId/status', requireAuth, async (c) => {
   if (result.pending) return c.json({ payment: serializePayment(payment) });
 
   const nextStatus = result.success ? 'CAPTURED' : 'FAILED';
-  const updated = await updatePaymentStatus(db, payment.id, nextStatus, payment.reference);
+  let updated = await updatePaymentStatus(db, payment.id, nextStatus, payment.reference);
   if (nextStatus === 'CAPTURED') {
+    updated = await markPendingConfirmation(db, c.env, payment.id);
     await recordAuditEvent(db, {
       actorId: authUser.id,
       eventType: 'payment.captured',

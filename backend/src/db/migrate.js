@@ -21,6 +21,7 @@ const MIGRATIONS = [
   '0016_funnel_events.sql',
   '0017_pro_driver_billing.sql',
   '0018_driver_balances.sql',
+  '0019_payment_settlement.sql',
 ];
 
 export function runMigrations() {

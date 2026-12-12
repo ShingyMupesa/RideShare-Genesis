@@ -6,6 +6,7 @@ import { BadRequest, NotFound } from '../lib/errors.js';
 import { assertBookingAccess } from './messaging.js';
 import { recordAuditEvent } from '../lib/audit.js';
 import { refundPayment } from '../lib/stripe.js';
+import { markDisputed, markReversed, finalizePayment } from '../lib/paymentSettlement.js';
 
 export const disputes = new Hono();
 
@@ -98,6 +99,14 @@ disputes.post('/', requireAuth, async (c) => {
     .run();
 
   const dispute = deserialize(await db.prepare('SELECT * FROM disputes WHERE id = ?').bind(id).first());
+
+  // Freezes the confirmation window (see lib/paymentSettlement.js) — a
+  // payment still 'pending' won't be auto-settled by the sweep, or
+  // settled by the passenger's own "Everything is OK", while this dispute
+  // is open. A no-op if the payment already settled before the dispute
+  // landed; it proceeds against a finalized payment instead, same as
+  // always.
+  if (latestPayment) await markDisputed(db, latestPayment.id);
 
   await recordAuditEvent(db, {
     actorId: authUser.id,
@@ -195,8 +204,16 @@ disputes.post('/:id/resolve', requireAdmin, async (c) => {
         .prepare('UPDATE payments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
         .bind('REFUNDED', payment.id)
         .run();
+      // The commission debit this payment was holding (see
+      // lib/paymentSettlement.js) never happens — the dispute was upheld.
+      await markReversed(db, payment.id);
       refundedPayment = await db.prepare('SELECT * FROM payments WHERE id = ?').bind(payment.id).first();
     }
+  } else if ((resolution === 'resolved_denied' || resolution === 'resolved_other') && dispute.payment_id) {
+    // The dispute didn't hold up — release the payment from its freeze
+    // and settle it now rather than making the driver wait out the rest
+    // of the original confirmation window.
+    await finalizePayment(db, c.env, dispute.payment_id);
   }
 
   await db

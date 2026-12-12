@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { verifyJwt } from './lib/jwt.js';
 import { ApiError } from './lib/errors.js';
 import { sendDailyDigest } from './lib/dailyDigest.js';
+import { sweepDuePayments } from './lib/paymentSettlement.js';
 
 import { users } from './routes/users.js';
 import { journeys } from './routes/journeys.js';
@@ -179,5 +180,13 @@ export default {
   // captured), not anything an admin has to remember to go check.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(sendDailyDigest(env).catch((err) => console.error('[daily-digest] failed:', err.message)));
+    // Auto-settles any payment whose confirmation window (see
+    // lib/paymentSettlement.js) elapsed with no passenger confirmation and
+    // no open dispute — the driver's held-back commission is debited then.
+    ctx.waitUntil(
+      sweepDuePayments(env.DB, env)
+        .then((n) => n && console.log(`[payment-settlement] auto-settled ${n} payment(s)`))
+        .catch((err) => console.error('[payment-settlement] sweep failed:', err.message))
+    );
   },
 };

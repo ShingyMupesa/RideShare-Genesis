@@ -109,10 +109,18 @@ describe('Driver prepaid balance (cash commission collection)', () => {
     return res.body.journey?.id;
   }
 
+  // The commission debit is deferred to settlement (see
+  // payments/settlement.js) rather than happening the instant a cash
+  // payment is captured — this helper fast-forwards past that confirmation
+  // window the same way the daily sweep eventually would, so tests whose
+  // actual subject is "does the debit land correctly" aren't also tests of
+  // the settlement timing itself (that's covered in its own file).
   async function bookAndPayCash() {
     const bookingRes = await request(app).post('/api/bookings').set('Authorization', `Bearer ${riderToken}`).send({ journeyId, seats: 1 });
     const bookingId = bookingRes.body.booking.id;
     const payRes = await request(app).post('/api/payments').set('Authorization', `Bearer ${riderToken}`).send({ bookingId, method: 'cash' });
+    const { finalizePayment } = await import('../src/payments/settlement.js');
+    finalizePayment(payRes.body.payment.id);
     return payRes.body.payment;
   }
 
@@ -340,10 +348,14 @@ describe('Commission-free grace period for new drivers', () => {
 
   after(() => cleanup());
 
+  // See the other describe block's identical helper for why this
+  // fast-forwards settlement rather than relying on an immediate debit.
   async function bookAndPayCash() {
     const bookingRes = await request(app).post('/api/bookings').set('Authorization', `Bearer ${riderToken}`).send({ journeyId, seats: 1 });
     const bookingId = bookingRes.body.booking.id;
     const payRes = await request(app).post('/api/payments').set('Authorization', `Bearer ${riderToken}`).send({ bookingId, method: 'cash' });
+    const { finalizePayment } = await import('../src/payments/settlement.js');
+    finalizePayment(payRes.body.payment.id);
     return payRes.body.payment;
   }
 

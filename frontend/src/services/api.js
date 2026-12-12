@@ -91,6 +91,7 @@ export const api = {
   confirmBooking: (id) => request(`/bookings/${id}/confirm`, { method: 'POST' }),
   startBooking: (id) => request(`/bookings/${id}/start`, { method: 'POST' }),
   completeBooking: (id) => request(`/bookings/${id}/complete`, { method: 'POST' }),
+  confirmBookingCompletion: (id) => request(`/bookings/${id}/confirm-completion`, { method: 'POST' }),
   cancelBooking: (id) => request(`/bookings/${id}/cancel`, { method: 'POST' }),
 
   // Payments

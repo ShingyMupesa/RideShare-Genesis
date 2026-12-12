@@ -240,6 +240,7 @@ export default function Booking() {
 
   const isPassenger = user?.id === booking.passengerId;
   const hasCaptured = payments.some((p) => p.status === 'CAPTURED');
+  const pendingSettlement = payments.some((p) => p.settlementStatus === 'pending');
   const nonTerminal = !['COMPLETED', 'CANCELLED'].includes(booking.status);
 
   return (
@@ -305,6 +306,11 @@ export default function Booking() {
                 Complete trip
               </button>
             )}
+            {isPassenger && booking.status === 'COMPLETED' && pendingSettlement && (
+              <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => runAction(() => api.confirmBookingCompletion(id))}>
+                ✅ Everything is OK
+              </button>
+            )}
             {nonTerminal && (
               <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => runAction(() => api.cancelBooking(id))}>
                 Cancel
@@ -322,6 +328,12 @@ export default function Booking() {
           {isOwner && booking.status === 'IN_PROGRESS' && geoUnsupported && (
             <p className="muted" style={{ marginTop: 10, fontSize: '0.8rem' }}>
               Live location sharing isn't supported in this browser.
+            </p>
+          )}
+          {isPassenger && booking.status === 'COMPLETED' && pendingSettlement && (
+            <p className="muted" style={{ marginTop: 10, fontSize: '0.8rem' }}>
+              Tap "Everything is OK" once you're happy with the trip — otherwise it confirms automatically after a short
+              window. If something went wrong, file a dispute instead.
             </p>
           )}
         </div>
