@@ -2,7 +2,7 @@ import { db } from '../db/connection.js';
 import { getSetting } from '../governance/platformSettings.js';
 import { getJourneyById } from '../journeys/repository.js';
 import { getBookingById } from '../bookings/repository.js';
-import { debitForCashCommission } from '../driverBalance/repository.js';
+import { debitForCashCommission, creditBackCommission } from '../driverBalance/repository.js';
 import { recordAuditEvent } from '../governance/auditLog.js';
 
 // Confirm-or-auto-settle window on a captured payment, modelled on the
@@ -33,11 +33,20 @@ function confirmationWindowDays() {
 // spot. Every pre-existing payment keeps the column's 'confirmed' default
 // untouched; only a payment captured after this ships ever becomes
 // 'pending'.
+//
+// The deadline is computed by SQLite's own datetime(), not
+// `new Date().toISOString()` — both land on the same instant, but
+// toISOString()'s "2026-12-14T12:00:00.000Z" and CURRENT_TIMESTAMP's
+// "2026-12-12 12:00:00" compare unreliably as plain text (the literal "T"
+// always sorts after a space, so two timestamps on the same calendar day
+// compare backwards regardless of the actual time of day). Using
+// datetime() for both sides keeps every comparison in the one format
+// that's safe to compare as text.
 export function markPendingConfirmation(paymentId) {
-  const deadline = new Date(Date.now() + confirmationWindowDays() * 86400_000).toISOString();
+  const windowDays = confirmationWindowDays();
   db.prepare(
-    `UPDATE payments SET settlement_status = 'pending', confirmation_deadline = ? WHERE id = ? AND settlement_status = 'confirmed' AND settled_at IS NULL`
-  ).run(deadline, paymentId);
+    `UPDATE payments SET settlement_status = 'pending', confirmation_deadline = datetime('now', '+' || ? || ' days') WHERE id = ? AND settlement_status = 'confirmed' AND settled_at IS NULL`
+  ).run(windowDays, paymentId);
   // The caller already has a pre-mutation snapshot of this row (it just
   // captured the payment) — hand back the fresh one so a response built
   // from it reflects the pending state instead of serializing stale data.
@@ -57,9 +66,27 @@ export function markDisputed(paymentId) {
 // A dispute resolved as refunded: the commission debit this payment was
 // holding never happens. Safe to call regardless of current
 // settlement_status (a refund can land on a 'disputed' or already-expired-
-// but-not-yet-swept 'pending' row alike).
+// but-not-yet-swept 'pending' row alike) — but if the payment had ALREADY
+// settled (confirmed) by the time the dispute resolved — the sweep beat
+// the dispute to it, or the dispute was filed late, or an earlier
+// resolution on the same dispute already settled it — the commission was
+// already debited, and this credits it straight back rather than silently
+// relabelling the payment as reversed while leaving a stale debit sitting
+// in the driver's balance.
 export function markReversed(paymentId) {
+  const before = db.prepare('SELECT * FROM payments WHERE id = ?').get(paymentId);
+  if (!before) return;
+  const wasAlreadySettled = before.settlement_status === 'confirmed' && before.settled_at != null;
+
   db.prepare(`UPDATE payments SET settlement_status = 'reversed' WHERE id = ?`).run(paymentId);
+
+  if (wasAlreadySettled && before.method === 'cash' && Number(before.commission_amount) > 0) {
+    const booking = getBookingById(before.booking_id);
+    const journey = booking ? getJourneyById(booking.journeyId) : null;
+    if (journey?.ownerId) {
+      creditBackCommission({ driverUserId: journey.ownerId, currency: before.currency, amount: before.commission_amount, bookingId: before.booking_id });
+    }
+  }
 }
 
 // The actual settle step, shared by the passenger's explicit confirmation,
@@ -68,7 +95,11 @@ export function markReversed(paymentId) {
 // makes this idempotent — a race between two of those three callers only
 // ever debits once, the same pattern driverBalance/repository.js's
 // activateTopup already uses for a topup callback vs. poll race.
-export function finalizePayment(paymentId) {
+// `trigger` is purely for the audit trail ('passenger_confirm' | 'sweep' |
+// 'dispute_resolved') — it doesn't change what happens, only how it reads
+// afterwards. Worth having: tracing exactly which of the three callers
+// settled a given payment is otherwise a matter of guessing from timing.
+export function finalizePayment(paymentId, trigger = 'unspecified') {
   const result = db
     .prepare(`UPDATE payments SET settlement_status = 'confirmed', settled_at = CURRENT_TIMESTAMP WHERE id = ? AND settlement_status IN ('pending', 'disputed')`)
     .run(paymentId);
@@ -87,19 +118,25 @@ export function finalizePayment(paymentId) {
     eventType: 'payment.settled',
     entityType: 'payment',
     entityId: payment.id,
-    metadata: { bookingId: payment.booking_id, method: payment.method, commissionAmount: payment.commission_amount },
+    metadata: { bookingId: payment.booking_id, method: payment.method, commissionAmount: payment.commission_amount, trigger },
   });
   return payment;
 }
 
 // Daily sweep: auto-settles anything whose window ran out with no
 // confirmation and no (open) dispute. Returns how many it settled, purely
-// so a caller (a test, a manual admin trigger) can assert on it.
+// so a caller (a test, a manual admin trigger) can assert on it. Capped
+// per run so a backlog (the sweep having been down for a while) can't turn
+// one run into an unbounded loop — anything left over is picked up by the
+// next run instead.
+const MAX_SWEEP_BATCH = 500;
 export function sweepDuePayments() {
-  const due = db.prepare(`SELECT id FROM payments WHERE settlement_status = 'pending' AND confirmation_deadline <= CURRENT_TIMESTAMP`).all();
+  const due = db
+    .prepare(`SELECT id FROM payments WHERE settlement_status = 'pending' AND confirmation_deadline <= CURRENT_TIMESTAMP LIMIT ?`)
+    .all(MAX_SWEEP_BATCH);
   let settled = 0;
   for (const row of due) {
-    if (finalizePayment(row.id)) settled += 1;
+    if (finalizePayment(row.id, 'sweep')) settled += 1;
   }
   return settled;
 }

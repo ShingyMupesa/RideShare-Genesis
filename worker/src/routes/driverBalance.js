@@ -133,6 +133,23 @@ export async function debitForCashCommission(db, { driverUserId, currency, amoun
   });
 }
 
+// Called from lib/paymentSettlement.js's markReversed, only for a payment
+// whose commission had already been debited (settled) before a dispute
+// resolved against it — a refund must never leave a stale debit sitting
+// in the driver's balance for a ride that's since been ruled invalid.
+export async function creditBackCommission(db, { driverUserId, currency, amount, bookingId }) {
+  if (!driverUserId || !(amount > 0)) return;
+  await ensureDriverBalanceTables(db);
+  await applyBalanceDelta(db, {
+    userId: driverUserId,
+    currency,
+    amount,
+    entryType: 'commission_reversal',
+    bookingId,
+    note: 'Commission reversed — dispute resolved in the driver’s favour after it was already debited',
+  });
+}
+
 // Called from journeys.js before accepting a new offer posting.
 export async function isDriverBlocked(db, userId) {
   await ensureDriverBalanceTables(db);

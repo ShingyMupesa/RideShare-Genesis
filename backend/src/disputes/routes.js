@@ -142,7 +142,7 @@ router.post(
       // The dispute didn't hold up — release the payment from its freeze
       // and settle it now rather than making the driver wait out the rest
       // of the original confirmation window.
-      finalizePayment(dispute.paymentId);
+      finalizePayment(dispute.paymentId, 'dispute_resolved');
     }
 
     const updated = Disputes.resolveDispute(req.params.id, { status: resolution, resolutionNote, resolvedBy });

@@ -213,7 +213,7 @@ disputes.post('/:id/resolve', requireAdmin, async (c) => {
     // The dispute didn't hold up — release the payment from its freeze
     // and settle it now rather than making the driver wait out the rest
     // of the original confirmation window.
-    await finalizePayment(db, c.env, dispute.payment_id);
+    await finalizePayment(db, c.env, dispute.payment_id, 'dispute_resolved');
   }
 
   await db

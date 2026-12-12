@@ -261,6 +261,53 @@ describe('Payment settlement (confirm-or-auto-settle window)', () => {
     assert.equal(balanceOf(after), startBalance);
   });
 
+  test('the confirmation deadline is stored in the same text format as CURRENT_TIMESTAMP, so same-day comparisons never read backwards', async () => {
+    // confirmation_deadline must be directly, lexicographically comparable
+    // to CURRENT_TIMESTAMP (used in the sweep's WHERE clause) — if it were
+    // ISO-with-"T"-and-"Z" instead, a deadline landing later the same
+    // calendar day as a sweep run would compare as "not due yet" no matter
+    // how overdue it actually was, since "T" (0x54) always sorts after a
+    // plain space (0x20) at that position in the string.
+    const { payment } = await bookAndPayCash();
+    const row = db.prepare('SELECT confirmation_deadline FROM payments WHERE id = ?').get(payment.id);
+    const nowRow = db.prepare('SELECT CURRENT_TIMESTAMP as now').get();
+    const SQLITE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+    assert.match(row.confirmation_deadline, SQLITE_DATETIME);
+    assert.match(nowRow.now, SQLITE_DATETIME);
+  });
+
+  test('resolving a dispute as resolved_refunded after the payment already auto-settled credits the commission back', async () => {
+    const before = await request(app).get('/api/driver-balance/me').set('Authorization', `Bearer ${driverToken}`);
+    const startBalance = balanceOf(before);
+
+    const { bookingId, payment } = await bookAndPayCash();
+    // Force it overdue and let the sweep settle (debit) it — before any
+    // dispute exists, exactly like a ride nobody ever disputed in time.
+    db.prepare("UPDATE payments SET confirmation_deadline = datetime('now', '-1 minute') WHERE id = ?").run(payment.id);
+    Settlement.sweepDuePayments();
+
+    const afterSweep = await request(app).get('/api/driver-balance/me').set('Authorization', `Bearer ${driverToken}`);
+    assert.equal(balanceOf(afterSweep), startBalance - 10, 'sanity check: the sweep really did debit it first');
+
+    // Only now, after it's already settled, does the rider file a dispute.
+    const disputeRes = await request(app)
+      .post('/api/disputes')
+      .set('Authorization', `Bearer ${riderToken}`)
+      .send({ bookingId, category: 'no_show', description: 'Filed late, but the driver really never showed up' });
+
+    await request(app)
+      .post(`/api/disputes/${disputeRes.body.dispute.id}/resolve`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ resolution: 'resolved_refunded', resolutionNote: 'Confirmed after the fact' });
+
+    const row = db.prepare('SELECT settlement_status FROM payments WHERE id = ?').get(payment.id);
+    assert.equal(row.settlement_status, 'reversed');
+
+    const after = await request(app).get('/api/driver-balance/me').set('Authorization', `Bearer ${driverToken}`);
+    assert.equal(balanceOf(after), startBalance, 'the earlier debit was credited back, not left stale');
+    assert.ok(after.body.entries.some((e) => e.entryType === 'commission_reversal' && e.amount === 10));
+  });
+
   test('a stranger with no access to the booking cannot confirm its completion', async () => {
     const { bookingId } = await bookAndPayCash();
     await driveToCompleted(bookingId);

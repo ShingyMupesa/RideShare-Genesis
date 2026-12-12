@@ -195,7 +195,7 @@ router.post(
     if (booking.status !== 'COMPLETED') throw BadRequest('This booking is not completed yet');
 
     const settled = Payments.listPaymentsForBooking(booking.id)
-      .map((p) => finalizePayment(p.id))
+      .map((p) => finalizePayment(p.id, 'passenger_confirm'))
       .filter(Boolean);
 
     recordAuditEvent({

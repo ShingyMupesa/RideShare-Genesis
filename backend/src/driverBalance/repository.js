@@ -70,6 +70,22 @@ export function debitForCashCommission({ driverUserId, currency, amount, booking
   applyBalanceDelta({ userId: driverUserId, currency, amount: -amount, entryType: 'commission_debit', bookingId, note: 'Cash ride commission' });
 }
 
+// Called from payments/settlement.js's markReversed, only for a payment
+// whose commission had already been debited (settled) before a dispute
+// resolved against it — a refund must never leave a stale debit sitting
+// in the driver's balance for a ride that's since been ruled invalid.
+export function creditBackCommission({ driverUserId, currency, amount, bookingId }) {
+  if (!driverUserId || !(amount > 0)) return;
+  applyBalanceDelta({
+    userId: driverUserId,
+    currency,
+    amount,
+    entryType: 'commission_reversal',
+    bookingId,
+    note: "Commission reversed — dispute resolved in the driver's favour after it was already debited",
+  });
+}
+
 // Called from journeys/routes.js before accepting a new offer posting.
 export function isDriverBlocked(userId) {
   const stored = getSetting('driver_balance_block_threshold');

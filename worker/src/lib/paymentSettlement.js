@@ -1,7 +1,7 @@
 import { ensurePlatformSettingsTable, getSetting } from './platformSettings.js';
 import { getBookingById } from '../routes/bookings.js';
 import { getJourneyById } from '../routes/journeys.js';
-import { debitForCashCommission } from '../routes/driverBalance.js';
+import { debitForCashCommission, creditBackCommission } from '../routes/driverBalance.js';
 import { recordAuditEvent } from './audit.js';
 
 // Confirm-or-auto-settle window on a captured payment, modelled on the
@@ -55,15 +55,23 @@ async function confirmationWindowDays(db, env) {
 // callback/poll success) — starts the window instead of settling on the
 // spot. Returns the fresh row so the caller's response doesn't serialize
 // a pre-mutation snapshot.
+//
+// The deadline is computed by SQLite's own datetime(), not
+// `new Date().toISOString()` — both land on the same instant, but
+// toISOString()'s "2026-12-14T12:00:00.000Z" and CURRENT_TIMESTAMP's
+// "2026-12-12 12:00:00" compare unreliably as plain text (the literal "T"
+// always sorts after a space, so two timestamps on the same calendar day
+// compare backwards regardless of the actual time of day). Using
+// datetime() for both sides keeps every comparison in the one format
+// that's safe to compare as text.
 export async function markPendingConfirmation(db, env, paymentId) {
   await ensureSettlementColumns(db);
   const windowDays = await confirmationWindowDays(db, env);
-  const deadline = new Date(Date.now() + windowDays * 86400_000).toISOString();
   await db
     .prepare(
-      `UPDATE payments SET settlement_status = 'pending', confirmation_deadline = ? WHERE id = ? AND settlement_status = 'confirmed' AND settled_at IS NULL`
+      `UPDATE payments SET settlement_status = 'pending', confirmation_deadline = datetime('now', '+' || ? || ' days') WHERE id = ? AND settlement_status = 'confirmed' AND settled_at IS NULL`
     )
-    .bind(deadline, paymentId)
+    .bind(windowDays, paymentId)
     .run();
   return db.prepare('SELECT * FROM payments WHERE id = ?').bind(paymentId).first();
 }
@@ -81,9 +89,31 @@ export async function markDisputed(db, paymentId) {
 // A dispute resolved as refunded: the commission debit this payment was
 // holding never happens. Safe regardless of current settlement_status (a
 // refund can land on a 'disputed' or already-expired-but-not-yet-swept
-// 'pending' row alike).
+// 'pending' row alike) — but if the payment had ALREADY settled (confirmed)
+// by the time the dispute resolved — the sweep beat the dispute to it, or
+// the dispute was filed late, or an earlier resolution on the same dispute
+// already settled it — the commission was already debited, and this
+// credits it straight back rather than silently relabelling the payment
+// as reversed while leaving a stale debit sitting in the driver's balance.
 export async function markReversed(db, paymentId) {
+  const before = await db.prepare('SELECT * FROM payments WHERE id = ?').bind(paymentId).first();
+  if (!before) return;
+  const wasAlreadySettled = before.settlement_status === 'confirmed' && before.settled_at != null;
+
   await db.prepare(`UPDATE payments SET settlement_status = 'reversed' WHERE id = ?`).bind(paymentId).run();
+
+  if (wasAlreadySettled && before.method === 'cash' && Number(before.commission_amount) > 0) {
+    const booking = await getBookingById(db, before.booking_id);
+    const journey = booking ? await getJourneyById(db, booking.journeyId) : null;
+    if (journey?.ownerId) {
+      await creditBackCommission(db, {
+        driverUserId: journey.ownerId,
+        currency: before.currency,
+        amount: before.commission_amount,
+        bookingId: before.booking_id,
+      });
+    }
+  }
 }
 
 // The actual settle step, shared by the passenger's explicit confirmation,
@@ -92,7 +122,11 @@ export async function markReversed(db, paymentId) {
 // makes this idempotent — a race between two of those three callers only
 // ever debits once, the same pattern driverBalance.js's activateTopup
 // already uses for a topup callback vs. poll race.
-export async function finalizePayment(db, env, paymentId) {
+// `trigger` is purely for the audit trail ('passenger_confirm' | 'sweep' |
+// 'dispute_resolved') — it doesn't change what happens, only how it reads
+// afterwards. Worth having: tracing exactly which of the three callers
+// settled a given payment is otherwise a matter of guessing from timing.
+export async function finalizePayment(db, env, paymentId, trigger = 'unspecified') {
   const result = await db
     .prepare(`UPDATE payments SET settlement_status = 'confirmed', settled_at = CURRENT_TIMESTAMP WHERE id = ? AND settlement_status IN ('pending', 'disputed')`)
     .bind(paymentId)
@@ -117,22 +151,27 @@ export async function finalizePayment(db, env, paymentId) {
     eventType: 'payment.settled',
     entityType: 'payment',
     entityId: payment.id,
-    metadata: { bookingId: payment.booking_id, method: payment.method, commissionAmount: payment.commission_amount },
+    metadata: { bookingId: payment.booking_id, method: payment.method, commissionAmount: payment.commission_amount, trigger },
   });
   return payment;
 }
 
 // Daily sweep (called from index.js's `scheduled` export, alongside the
 // owner digest): auto-settles anything whose window ran out with no
-// confirmation and no (open) dispute. Returns how many it settled.
+// confirmation and no (open) dispute. Returns how many it settled. Capped
+// per run so a backlog (the sweep having been down for a while) can't turn
+// one run into an unbounded loop that risks the Worker's own CPU-time
+// limit — anything left over is picked up by the next run instead.
+const MAX_SWEEP_BATCH = 500;
 export async function sweepDuePayments(db, env) {
   await ensureSettlementColumns(db);
   const { results } = await db
-    .prepare(`SELECT id FROM payments WHERE settlement_status = 'pending' AND confirmation_deadline <= CURRENT_TIMESTAMP`)
+    .prepare(`SELECT id FROM payments WHERE settlement_status = 'pending' AND confirmation_deadline <= CURRENT_TIMESTAMP LIMIT ?`)
+    .bind(MAX_SWEEP_BATCH)
     .all();
   let settled = 0;
   for (const row of results) {
-    if (await finalizePayment(db, env, row.id)) settled += 1;
+    if (await finalizePayment(db, env, row.id, 'sweep')) settled += 1;
   }
   return settled;
 }

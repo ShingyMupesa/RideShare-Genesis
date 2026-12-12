@@ -229,7 +229,7 @@ bookings.post('/:id/confirm-completion', requireAuth, async (c) => {
   const { results } = await db.prepare('SELECT id FROM payments WHERE booking_id = ?').bind(booking.id).all();
   let settled = 0;
   for (const row of results) {
-    if (await finalizePayment(db, c.env, row.id)) settled += 1;
+    if (await finalizePayment(db, c.env, row.id, 'passenger_confirm')) settled += 1;
   }
 
   await recordAuditEvent(db, {
