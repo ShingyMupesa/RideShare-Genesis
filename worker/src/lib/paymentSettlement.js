@@ -5,11 +5,38 @@ import { debitForCashCommission, creditBackCommission } from '../routes/driverBa
 import { creditEarning, clawbackEarning } from './driverPayouts.js';
 import { recordAuditEvent } from './audit.js';
 
-// Methods where the platform actually received the rider's money (unlike
-// cash, which never touches Genesis) — so settling one of these owes the
-// driver a real payout (fare minus commission) rather than debiting a
-// commission the driver already owes from cash in hand.
-const LIVE_MONEY_METHODS = ['card_stripe', 'wallet'];
+// Whether a method's capture actually moved real money, checked live
+// (never cached) rather than hardcoded — a captured card_stripe/wallet
+// payment is only "the platform actually holds this money" when the
+// payment processor backing it is truly configured for real funds, not a
+// test/sandbox mode. This is NOT the same question as "did the capture
+// succeed" — Stripe/M-Pesa sandboxes report success for fake money too.
+// Getting this wrong lets anyone mint a real, withdrawable driver payout
+// (see lib/driverPayouts.js) from a payment that moved zero real money:
+// pay with a Stripe test card (CLAUDE.md documents the production key is
+// test-mode today) or fund a Wallet top-up the same way, then withdraw
+// the "earning" as a real M-Pesa/bank transfer. commissionRateForBooking
+// and the settlement window itself are unaffected either way — this only
+// gates whether a driver payout is ever created from the capture. Mirrors
+// backend/src/payments/settlement.js exactly.
+function isStripeLive(env) {
+  return (env.STRIPE_SECRET_KEY || '').startsWith('sk_live_');
+}
+function isMpesaLive(env) {
+  const { MPESA_CONSUMER_KEY, MPESA_CONSUMER_SECRET, MPESA_SHORTCODE, MPESA_PASSKEY, MPESA_ENV } = env;
+  return !!(MPESA_CONSUMER_KEY && MPESA_CONSUMER_SECRET && MPESA_SHORTCODE && MPESA_PASSKEY) && MPESA_ENV === 'production';
+}
+// A Wallet balance is fungible — it can't tell which top-up funded a given
+// spend — so it's only payout-eligible while every currently-active
+// top-up rail actually moves real money. If that's ever not precise enough
+// (e.g. a long transition period after flipping Stripe live, with stale
+// test-funded balances still in wallets), tightening this needs per-topup
+// provenance tracking on balance_topups, not a change here.
+function isLiveMoneyMethod(env, method) {
+  if (method === 'card_stripe') return isStripeLive(env);
+  if (method === 'wallet') return isStripeLive(env) || isMpesaLive(env);
+  return false;
+}
 
 // Confirm-or-auto-settle window on a captured payment, modelled on the
 // escrow/pending-balance pattern online marketplaces (Vinted among them)
@@ -102,7 +129,11 @@ export async function markDisputed(db, paymentId) {
 // already settled it — the commission was already debited, and this
 // credits it straight back rather than silently relabelling the payment
 // as reversed while leaving a stale debit sitting in the driver's balance.
-export async function markReversed(db, paymentId) {
+// `refundFraction` (0–1, default 1) is how much of the fare the dispute
+// actually refunded — a dispute can be for only part of the fare (see
+// routes/disputes.js's refundAmount), so a partial refund claws back only
+// that same proportion of the commission/earning, never the whole thing.
+export async function markReversed(db, env, paymentId, refundFraction = 1) {
   const before = await db.prepare('SELECT * FROM payments WHERE id = ?').bind(paymentId).first();
   if (!before) return;
   const wasAlreadySettled = before.settlement_status === 'confirmed' && before.settled_at != null;
@@ -115,10 +146,15 @@ export async function markReversed(db, paymentId) {
   const journey = booking ? await getJourneyById(db, booking.journeyId) : null;
   if (!journey?.ownerId) return;
 
+  const fraction = Number.isFinite(refundFraction) ? Math.min(1, Math.max(0, refundFraction)) : 1;
+
   if (before.method === 'cash' && Number(before.commission_amount) > 0) {
-    await creditBackCommission(db, { driverUserId: journey.ownerId, currency: before.currency, amount: before.commission_amount, bookingId: before.booking_id });
-  } else if (LIVE_MONEY_METHODS.includes(before.method)) {
-    const earning = Number(before.amount) - Number(before.commission_amount);
+    const amount = Math.round(Number(before.commission_amount) * fraction * 100) / 100;
+    if (amount > 0) {
+      await creditBackCommission(db, { driverUserId: journey.ownerId, currency: before.currency, amount, bookingId: before.booking_id });
+    }
+  } else if (isLiveMoneyMethod(env, before.method)) {
+    const earning = Math.round((Number(before.amount) - Number(before.commission_amount)) * fraction * 100) / 100;
     if (earning > 0) {
       await clawbackEarning(db, { driverUserId: journey.ownerId, currency: before.currency, amount: earning, paymentId: before.id, bookingId: before.booking_id });
     }
@@ -148,7 +184,7 @@ export async function finalizePayment(db, env, paymentId, trigger = 'unspecified
   if (journey?.ownerId) {
     if (payment.method === 'cash' && Number(payment.commission_amount) > 0) {
       await debitForCashCommission(db, { driverUserId: journey.ownerId, currency: payment.currency, amount: payment.commission_amount, bookingId: payment.booking_id });
-    } else if (LIVE_MONEY_METHODS.includes(payment.method)) {
+    } else if (isLiveMoneyMethod(env, payment.method)) {
       // The platform already holds this money (a real Stripe charge, or a
       // Wallet debit funded by an earlier top-up) — the driver is owed
       // fare minus commission, held in lib/driverPayouts.js's separate

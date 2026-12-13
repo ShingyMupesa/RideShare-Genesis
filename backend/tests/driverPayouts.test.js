@@ -20,6 +20,12 @@ describe('Driver payouts (withdrawable earnings ledger)', () => {
 
   before(async () => {
     process.env.PLATFORM_COMMISSION_PCT = '10';
+    // isLiveMoneyMethod only credits a driver payout for wallet/card_stripe
+    // once a real (non-test-mode) processor is actually configured — a
+    // live-looking key here is what makes these tests exercise the real
+    // creditEarning/clawbackEarning path at all. See the dedicated test
+    // below for the test-mode-key case this key prefix is guarding against.
+    process.env.STRIPE_SECRET_KEY = 'sk_live_test_fixture_only';
     ({ app, cleanup } = await buildTestApp());
 
     const { setSetting } = await import('../src/governance/platformSettings.js');
@@ -53,7 +59,10 @@ describe('Driver payouts (withdrawable earnings ledger)', () => {
     adminToken = relog.body.token;
   });
 
-  after(() => cleanup());
+  after(() => {
+    delete process.env.STRIPE_SECRET_KEY;
+    cleanup();
+  });
 
   // Every balance-sensitive test gets its OWN driver + journey, so one
   // test's earnings/withdrawals can never leak into another's assertions
@@ -107,11 +116,25 @@ describe('Driver payouts (withdrawable earnings ledger)', () => {
     return { paymentId, bookingId };
   }
 
-  test('settling a wallet-paid ride credits the driver payout balance as pending (held), not available', async () => {
+  test('a wallet payment never mints a driver payout while Stripe is only configured in test mode, but does once a real processor is live (closes a real-money-extraction gap)', async () => {
+    const liveKey = process.env.STRIPE_SECRET_KEY;
     const { driverId, journeyId } = await freshDriver();
+
+    process.env.STRIPE_SECRET_KEY = 'sk_test_definitely_not_live';
+    try {
+      const { paymentId } = await bookAndPayWallet(journeyId);
+      Settlement.finalizePayment(paymentId, 'sweep');
+      const balances = Payouts.getPayoutBalances(driverId);
+      assert.equal(balances.length, 0, 'a test-mode-only configuration must never credit a withdrawable driver payout');
+    } finally {
+      process.env.STRIPE_SECRET_KEY = liveKey;
+    }
+
+    // Same driver, same journey, but with a real processor configured —
+    // settling a wallet-paid ride now credits the payout balance as
+    // pending (held), not available.
     const { paymentId } = await bookAndPayWallet(journeyId);
     Settlement.finalizePayment(paymentId, 'sweep');
-
     const [balance] = Payouts.getPayoutBalances(driverId);
     assert.equal(balance.pending, 90); // 100 fare - 10% commission
     assert.equal(balance.available, 0);
@@ -177,6 +200,23 @@ describe('Driver payouts (withdrawable earnings ledger)', () => {
     // And the rider gets their Wallet money back instantly, no provider call.
     const { getWalletBalance } = await import('../src/driverBalance/repository.js');
     assert.equal(getWalletBalance(riderId, 'KES'), 100);
+
+    // Same driver, a second ride: this time only half the fare is disputed
+    // and refunded — the clawback must take back only that same half of
+    // the earning, never the whole thing.
+    const second = await settleAndMature(journeyId);
+    const partialDisputeRes = await request(app)
+      .post('/api/disputes')
+      .set('Authorization', `Bearer ${riderToken}`)
+      .send({ bookingId: second.bookingId, category: 'fare_dispute', description: 'half the ride was wasted', disputedAmount: 50 });
+    const partialResolveRes = await request(app)
+      .post(`/api/disputes/${partialDisputeRes.body.dispute.id}/resolve`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ resolution: 'resolved_refunded' });
+    assert.equal(partialResolveRes.status, 200);
+
+    const afterPartial = Payouts.getPayoutBalances(driverId).find((b) => b.currency === 'KES');
+    assert.equal(afterPartial.available, 45, 'a half-fare refund must claw back only half the earning, not all of it');
   });
 
   test('two withdrawal requests for the same funds: only one can clear the available balance', async () => {

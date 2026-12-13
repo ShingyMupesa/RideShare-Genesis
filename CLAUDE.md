@@ -213,6 +213,23 @@ makes "Wallet is spend-only, payouts are the only way real money leaves"
 actually true** — crediting earnings into the same balance a rider can
 spend would make that balance withdrawable in practice, not just in name.
 
+**`creditEarning`/`clawbackEarning` only ever fire for a method that is
+verified live, never just "captured successfully"** (`isLiveMoneyMethod`
+in `settlement.js`/`paymentSettlement.js`): `card_stripe` only when
+`STRIPE_SECRET_KEY` starts with `sk_live_`, `wallet` only when Stripe is
+live *or* M-Pesa is (`MPESA_ENV === 'production'` with all four secrets
+set — `mpesaEnabled()` alone isn't enough, since that's true for Safaricom's
+own sandbox credentials too). This is load-bearing, not defensive
+dressing: Stripe runs with a **test-mode** key in production today (see
+above), and a captured test-mode payment reports success from Stripe's
+own API without moving a single real shilling. Before this check existed,
+anyone could pay a confederate driver with a Stripe test card or a
+Wallet balance topped up the same way, let the ride settle, and withdraw
+the "earning" as a real M-Pesa/bank transfer — minting real money from a
+payment that moved none. Never credit a payout off "the capture
+succeeded" alone; always ask whether the processor backing it is actually
+live right now.
+
 **Withdrawal requests and the double-withdrawal race.** `POST
 /driver-payouts` reserves funds with a single conditional
 `UPDATE ... SET available = available - ?, reserved = reserved + ?

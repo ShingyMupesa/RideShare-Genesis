@@ -141,7 +141,8 @@ router.post(
         refundedPayment = Payments.updatePaymentStatus(payment.id, 'REFUNDED', payment.reference);
         // The commission debit this payment was holding (see
         // payments/settlement.js) never happens — the dispute was upheld.
-        markReversed(payment.id);
+        // Only the refunded fraction of it, if this was a partial refund.
+        markReversed(payment.id, payment.amount > 0 ? refundAmount / payment.amount : 1);
       }
     } else if ((resolution === 'resolved_denied' || resolution === 'resolved_other') && dispute.paymentId) {
       // The dispute didn't hold up — release the payment from its freeze

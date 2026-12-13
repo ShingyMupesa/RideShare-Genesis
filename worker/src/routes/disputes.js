@@ -212,7 +212,8 @@ disputes.post('/:id/resolve', requireAdmin, async (c) => {
         .run();
       // The commission debit this payment was holding (see
       // lib/paymentSettlement.js) never happens — the dispute was upheld.
-      await markReversed(db, payment.id);
+      // Only the refunded fraction of it, if this was a partial refund.
+      await markReversed(db, c.env, payment.id, payment.amount > 0 ? refundAmount / payment.amount : 1);
       refundedPayment = await db.prepare('SELECT * FROM payments WHERE id = ?').bind(payment.id).first();
     }
   } else if ((resolution === 'resolved_denied' || resolution === 'resolved_other') && dispute.payment_id) {
