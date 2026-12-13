@@ -869,6 +869,63 @@ textarea:focus {
   font-size: 0.8rem;
 }
 
+/* Night mode — mobile only. Desktop keeps the light theme; everything
+   below just re-points the same :root tokens (and the handful of rules
+   that hardcode an rgba() tint instead of a var()) at a dark palette, so
+   every page re-skins without any markup or content changes. */
+@media (max-width: 860px) {
+  :root {
+    --color-bg: #0b0c16;
+    --color-surface: #161829;
+    --color-primary: #8b7fff;
+    --color-primary-dark: #a79dff;
+    --color-accent: #ff8a63;
+    --color-text: #f1eefc;
+    --color-text-muted: #a8a5c4;
+    --color-border: #2c2e48;
+    --color-success: #35d483;
+    --color-warning: #e3ab2f;
+    --color-danger: #ff6b6b;
+    --shadow-soft: 0 8px 28px rgba(0, 0, 0, 0.55);
+  }
+
+  .pill-success,
+  .verified-driver-badge {
+    background: rgba(53, 212, 131, 0.16);
+  }
+  .pill-warning {
+    background: rgba(227, 171, 47, 0.16);
+  }
+  .pill-danger {
+    background: rgba(255, 107, 107, 0.16);
+  }
+  .pill-primary {
+    background: rgba(139, 127, 255, 0.18);
+  }
+  .alert-error {
+    background: rgba(255, 107, 107, 0.14);
+  }
+  .alert-success {
+    background: rgba(53, 212, 131, 0.14);
+  }
+  .alert-info {
+    background: rgba(139, 127, 255, 0.14);
+    color: var(--color-primary);
+  }
+  .status-step.done {
+    background: rgba(53, 212, 131, 0.2);
+  }
+  .method-card.selected {
+    background: rgba(139, 127, 255, 0.12);
+  }
+
+  input,
+  select,
+  textarea {
+    color-scheme: dark;
+  }
+}
+
 /* ---- Audience tiles (Welcome) ---- */
 .audience-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 32px 0; }
 .audience-tile { text-decoration: none; color: inherit; display: block; }
