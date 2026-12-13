@@ -1,5 +1,11 @@
 // Payment-choice architecture: every payment method implements the same
 // authorize/capture contract, so the routes layer never branches on method.
+//
+// 'card' and 'wallet' were random-success sandbox stand-ins with no real
+// provider behind them — removed before launch so passengers only see
+// payment options that actually move money (mobile_money sandbox, cash,
+// plus the real card_stripe/mpesa flows in payments.js, which bypass this
+// module entirely).
 
 function makeSandboxProvider(name, { failureRate = 0.02 } = {}) {
   return {
@@ -29,7 +35,6 @@ function makeSandboxProvider(name, { failureRate = 0.02 } = {}) {
 // special case in routes/payments.js before this map is even consulted,
 // since there's no third-party round-trip to authorize/capture against.
 export const PROVIDERS = {
-  card: makeSandboxProvider('card'),
   mobile_money: makeSandboxProvider('mobile_money'),
   cash: {
     name: 'cash',
