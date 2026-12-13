@@ -29,6 +29,7 @@ import BookingThread from './pages/BookingThread.jsx';
 import SafetyCentre from './pages/SafetyCentre.jsx';
 import DriverPro from './pages/DriverPro.jsx';
 import DriverBalance from './pages/DriverBalance.jsx';
+import DriverPayouts from './pages/DriverPayouts.jsx';
 import Landing from './pages/Landing.jsx';
 import Investors from './pages/Investors.jsx';
 import ReferralRedirect from './pages/ReferralRedirect.jsx';
@@ -124,6 +125,15 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <DriverBalance />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/wallet" element={<ProtectedRoute><DriverBalance /></ProtectedRoute>} />
+          <Route
+            path="/payouts"
+            element={
+              <ProtectedRoute>
+                <DriverPayouts />
               </ProtectedRoute>
             }
           />

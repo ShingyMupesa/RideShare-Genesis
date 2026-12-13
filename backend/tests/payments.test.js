@@ -8,6 +8,7 @@ describe('payment-choice architecture', () => {
   let cleanup;
   let driverToken;
   let riderToken;
+  let riderId;
   let bookingId;
 
   before(async () => {
@@ -28,6 +29,7 @@ describe('payment-choice architecture', () => {
       acceptedTerms: true,
     });
     riderToken = rider.body.token;
+    riderId = rider.body.user.id;
 
     const journeyRes = await request(app)
       .post('/api/journeys')
@@ -76,7 +78,22 @@ describe('payment-choice architecture', () => {
     assert.equal(res.status, 403);
   });
 
-  test('pays via wallet (zero-failure sandbox provider) and captures', async () => {
+  test('rejects a wallet payment with insufficient balance', async () => {
+    const res = await request(app)
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${riderToken}`)
+      .send({ bookingId, method: 'wallet' });
+    assert.equal(res.status, 402);
+    assert.equal(res.body.payment.status, 'FAILED');
+  });
+
+  test('pays via wallet once topped up, debiting the ledger and capturing', async () => {
+    // Wallet top-ups normally go through Stripe/M-Pesa (driverBalance/) —
+    // this reaches the same ledger directly since this is an in-process
+    // test, not a real top-up flow.
+    const { adminAdjust } = await import('../src/driverBalance/repository.js');
+    adminAdjust({ userId: riderId, currency: 'USD', amount: 15, note: 'test topup' });
+
     const res = await request(app)
       .post('/api/payments')
       .set('Authorization', `Bearer ${riderToken}`)
@@ -84,6 +101,9 @@ describe('payment-choice architecture', () => {
     assert.equal(res.status, 201);
     assert.equal(res.body.payment.status, 'CAPTURED');
     assert.equal(res.body.payment.amount, 15);
+
+    const { getWalletBalance } = await import('../src/driverBalance/repository.js');
+    assert.equal(getWalletBalance(riderId, 'USD'), 0);
   });
 
   test('lists payments for a booking', async () => {

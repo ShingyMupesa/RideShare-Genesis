@@ -10,7 +10,7 @@ import { initiateStkPush, queryStkPushStatus, parseCallbackMetadata } from '../l
 import { mpesaLimiter } from '../lib/rateLimit.js';
 import { ensurePlatformSettingsTable, getSetting } from '../lib/platformSettings.js';
 import { subscriberCommissionPct } from './driverBilling.js';
-import { isDriverInGracePeriod } from './driverBalance.js';
+import { isDriverInGracePeriod, debitWalletForRide } from './driverBalance.js';
 import { markPendingConfirmation } from '../lib/paymentSettlement.js';
 
 export const payments = new Hono();
@@ -136,7 +136,12 @@ function serializePayment(p) {
 
 payments.get('/methods', (c) =>
   c.json({
-    methods: SUPPORTED_METHODS,
+    methods: [...SUPPORTED_METHODS, 'wallet'],
+    // The three payment modals the app actually surfaces to a rider today
+    // are Card (Stripe), Wallet, and Cash — see CLAUDE.md. mobile_money/card
+    // sandbox methods remain in `methods` for backward compatibility but
+    // aren't offered as new choices.
+    preferred: ['card_stripe', 'wallet', 'cash'],
     // The publishable key is not secret by design (Stripe's own docs say
     // it's safe to expose client-side) — serving it here means the
     // frontend never hardcodes it, so rotating it is a config change only.
@@ -146,6 +151,10 @@ payments.get('/methods', (c) =>
     // No client-side secret needed — the STK Push is initiated entirely
     // server-side, so the frontend just needs to know whether to offer it.
     mpesa: { enabled: mpesaEnabled(c.env) },
+    // Balance isn't included here — it's currency-scoped and belongs to
+    // GET /driver-balance/me (the same ledger backs both "driver balance"
+    // and "Wallet"; see driverBalance.js).
+    wallet: { enabled: true },
   })
 );
 
@@ -155,8 +164,6 @@ payments.post('/', requireAuth, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const { bookingId, method } = body;
   if (!bookingId) throw BadRequest('bookingId is required');
-  const provider = getProvider(method);
-  if (!provider) throw BadRequest(`Unsupported payment method. Choose one of: ${SUPPORTED_METHODS.join(', ')}`);
 
   const booking = await getBookingById(db, bookingId);
   if (!booking) throw NotFound('Booking not found');
@@ -164,6 +171,34 @@ payments.post('/', requireAuth, async (c) => {
 
   await ensureCommissionColumns(db);
   const commissionRate = await commissionRateForBooking(db, c.env, booking);
+
+  // Wallet is a real ledger debit, not a round-trip to a provider — it
+  // never fits the authorize/capture contract the sandbox methods share,
+  // so it's handled entirely separately, synchronously, with no chance of
+  // a partial authorize-but-not-captured state.
+  if (method === 'wallet') {
+    const payment = await createPayment(db, { bookingId, payerId: authUser.id, method, amount: booking.totalPrice, currency: booking.currency, commissionRate });
+    const ok = await debitWalletForRide(db, { userId: authUser.id, currency: booking.currency, amount: booking.totalPrice, bookingId });
+    if (!ok) {
+      const failed = await updatePaymentStatus(db, payment.id, 'FAILED', null);
+      await recordAuditEvent(db, { actorId: authUser.id, eventType: 'payment.failed', entityType: 'payment', entityId: payment.id, metadata: { bookingId, method } });
+      return c.json({ payment: serializePayment(failed), message: 'Insufficient Wallet balance' }, 402);
+    }
+    let captured = await updatePaymentStatus(db, payment.id, 'CAPTURED', `wallet-${payment.id}`);
+    captured = await markPendingConfirmation(db, c.env, payment.id);
+    await recordAuditEvent(db, {
+      actorId: authUser.id,
+      eventType: 'payment.captured',
+      entityType: 'payment',
+      entityId: payment.id,
+      metadata: { bookingId, method, amount: booking.totalPrice, currency: booking.currency },
+    });
+    return c.json({ payment: serializePayment(captured), message: 'Paid from Wallet' }, 201);
+  }
+
+  const provider = getProvider(method);
+  if (!provider) throw BadRequest(`Unsupported payment method. Choose one of: ${SUPPORTED_METHODS.join(', ')}, wallet`);
+
   const payment = await createPayment(db, {
     bookingId,
     payerId: authUser.id,

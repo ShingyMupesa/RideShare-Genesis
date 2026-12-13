@@ -2,7 +2,14 @@ import { ensurePlatformSettingsTable, getSetting } from './platformSettings.js';
 import { getBookingById } from '../routes/bookings.js';
 import { getJourneyById } from '../routes/journeys.js';
 import { debitForCashCommission, creditBackCommission } from '../routes/driverBalance.js';
+import { creditEarning, clawbackEarning } from './driverPayouts.js';
 import { recordAuditEvent } from './audit.js';
+
+// Methods where the platform actually received the rider's money (unlike
+// cash, which never touches Genesis) — so settling one of these owes the
+// driver a real payout (fare minus commission) rather than debiting a
+// commission the driver already owes from cash in hand.
+const LIVE_MONEY_METHODS = ['card_stripe', 'wallet'];
 
 // Confirm-or-auto-settle window on a captured payment, modelled on the
 // escrow/pending-balance pattern online marketplaces (Vinted among them)
@@ -102,16 +109,18 @@ export async function markReversed(db, paymentId) {
 
   await db.prepare(`UPDATE payments SET settlement_status = 'reversed' WHERE id = ?`).bind(paymentId).run();
 
-  if (wasAlreadySettled && before.method === 'cash' && Number(before.commission_amount) > 0) {
-    const booking = await getBookingById(db, before.booking_id);
-    const journey = booking ? await getJourneyById(db, booking.journeyId) : null;
-    if (journey?.ownerId) {
-      await creditBackCommission(db, {
-        driverUserId: journey.ownerId,
-        currency: before.currency,
-        amount: before.commission_amount,
-        bookingId: before.booking_id,
-      });
+  if (!wasAlreadySettled) return;
+
+  const booking = await getBookingById(db, before.booking_id);
+  const journey = booking ? await getJourneyById(db, booking.journeyId) : null;
+  if (!journey?.ownerId) return;
+
+  if (before.method === 'cash' && Number(before.commission_amount) > 0) {
+    await creditBackCommission(db, { driverUserId: journey.ownerId, currency: before.currency, amount: before.commission_amount, bookingId: before.booking_id });
+  } else if (LIVE_MONEY_METHODS.includes(before.method)) {
+    const earning = Number(before.amount) - Number(before.commission_amount);
+    if (earning > 0) {
+      await clawbackEarning(db, { driverUserId: journey.ownerId, currency: before.currency, amount: earning, paymentId: before.id, bookingId: before.booking_id });
     }
   }
 }
@@ -134,16 +143,20 @@ export async function finalizePayment(db, env, paymentId, trigger = 'unspecified
   if (!result.meta?.changes) return null;
 
   const payment = await db.prepare('SELECT * FROM payments WHERE id = ?').bind(paymentId).first();
-  if (payment.method === 'cash' && Number(payment.commission_amount) > 0) {
-    const booking = await getBookingById(db, payment.booking_id);
-    const journey = booking ? await getJourneyById(db, booking.journeyId) : null;
-    if (journey?.ownerId) {
-      await debitForCashCommission(db, {
-        driverUserId: journey.ownerId,
-        currency: payment.currency,
-        amount: payment.commission_amount,
-        bookingId: payment.booking_id,
-      });
+  const booking = await getBookingById(db, payment.booking_id);
+  const journey = booking ? await getJourneyById(db, booking.journeyId) : null;
+  if (journey?.ownerId) {
+    if (payment.method === 'cash' && Number(payment.commission_amount) > 0) {
+      await debitForCashCommission(db, { driverUserId: journey.ownerId, currency: payment.currency, amount: payment.commission_amount, bookingId: payment.booking_id });
+    } else if (LIVE_MONEY_METHODS.includes(payment.method)) {
+      // The platform already holds this money (a real Stripe charge, or a
+      // Wallet debit funded by an earlier top-up) — the driver is owed
+      // fare minus commission, held in lib/driverPayouts.js's separate
+      // ledger until payout_hold_days clears.
+      const earning = Number(payment.amount) - Number(payment.commission_amount);
+      if (earning > 0) {
+        await creditEarning(db, env, { driverUserId: journey.ownerId, currency: payment.currency, amount: earning, paymentId: payment.id, bookingId: payment.booking_id });
+      }
     }
   }
 

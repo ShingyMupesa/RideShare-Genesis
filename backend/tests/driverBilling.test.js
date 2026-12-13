@@ -107,7 +107,7 @@ describe('Pro Driver billing (subscriptions + commission perk)', () => {
 
   after(() => cleanup());
 
-  async function bookAndPay(method = 'wallet') {
+  async function bookAndPay(method = 'cash') {
     const bookingRes = await request(app).post('/api/bookings').set('Authorization', `Bearer ${riderToken}`).send({ journeyId, seats: 1 });
     const bookingId = bookingRes.body.booking.id;
     const payRes = await request(app).post('/api/payments').set('Authorization', `Bearer ${riderToken}`).send({ bookingId, method });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../services/api.js';
 
@@ -7,7 +8,10 @@ const MPESA_POLL_TIMEOUT_MS = 90000;
 const ENTRY_LABELS = {
   topup: 'Top-up',
   commission_debit: 'Cash ride commission',
+  commission_reversal: 'Commission refunded',
   admin_adjustment: 'Admin adjustment',
+  wallet_ride_payment: 'Paid for a ride',
+  wallet_ride_refund: 'Ride refunded to Wallet',
 };
 
 function money(currency, amount) {
@@ -138,10 +142,12 @@ export default function DriverBalance() {
 
   return (
     <div className="page">
-      <h1>Driver Balance</h1>
+      <h1>Wallet</h1>
       <p className="muted">
-        Cash rides keep the full fare in your hands, but the platform's commission is still owed — it's debited from
-        this balance instead of being taken out of a payment. Top up here to keep posting trips.
+        Top up by card or mobile money and spend it directly on rides — instant, no waiting on a provider at booking
+        time. If you drive, the same balance also covers the commission owed on a cash ride (debited here instead of
+        out of the fare) and keeps you clear of the posting threshold below. This balance is spend-only: it can't be
+        withdrawn as cash — looking for your ride earnings instead? Visit <Link to="/payouts">Payouts</Link>.
       </p>
 
       {data.grace?.active && (

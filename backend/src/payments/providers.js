@@ -31,10 +31,13 @@ function delay() {
   return new Promise((resolve) => setTimeout(resolve, 5));
 }
 
+// 'wallet' is deliberately not a provider here — it's a real Wallet-ledger
+// debit (see driverBalance/repository.js's debitWalletForRide), handled as
+// a special case in payments/routes.js before this map is even consulted,
+// since there's no third-party round-trip to authorize/capture against.
 export const PROVIDERS = {
   card: makeSandboxProvider('card'),
   mobile_money: makeSandboxProvider('mobile_money'),
-  wallet: makeSandboxProvider('wallet', { failureRate: 0 }),
   cash: {
     name: 'cash',
     // Cash is settled in person; "authorize" just records intent, and

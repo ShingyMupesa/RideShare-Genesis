@@ -80,6 +80,7 @@ const AREA_PREFIXES = [
   ['/api/admin/users', 'users'],
   ['/api/admin/rides', 'users'],
   ['/api/admin/payments', 'finance'],
+  ['/api/admin/driver-payouts', 'finance'],
   ['/api/admin/revenue', 'finance'],
   ['/api/admin/subscription-plans', 'finance'],
   ['/api/admin/subscriptions', 'finance'],

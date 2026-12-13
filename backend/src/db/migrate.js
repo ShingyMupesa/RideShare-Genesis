@@ -22,6 +22,7 @@ const MIGRATIONS = [
   '0017_pro_driver_billing.sql',
   '0018_driver_balances.sql',
   '0019_payment_settlement.sql',
+  '0020_driver_payouts.sql',
 ];
 
 export function runMigrations() {

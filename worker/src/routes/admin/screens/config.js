@@ -17,6 +17,7 @@ const SETTING_META = {
   driver_grace_free_rides: { label: 'Free rides (grace period)', help: 'A new driver pays 0% commission on their first this-many completed rides.' },
   driver_grace_days: { label: 'Free period (days)', help: 'A new driver pays 0% commission for this many days after their first ride, even if they have not used all their free rides yet. Grace ends at whichever of the two limits comes first.' },
   payment_confirmation_window_days: { label: 'Payment confirmation window (days)', help: 'A captured payment sits "pending confirmation" for this many days. The passenger can confirm early ("Everything is OK"); a filed dispute freezes it; otherwise the daily sweep auto-settles it and the driver’s commission is debited then, not at capture time.' },
+  payout_hold_days: { label: 'Payout hold (days)', help: 'After a card/Wallet-paid ride settles, the driver\'s earning sits "pending" in their payout balance for this many days before it becomes withdrawable — an anti-fraud buffer before real money can leave the platform.' },
 };
 const SETTING_KEYS = Object.keys(SETTING_META);
 

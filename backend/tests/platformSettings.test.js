@@ -159,11 +159,11 @@ describe('platform settings', () => {
         .set('Authorization', `Bearer ${riderToken}`)
         .send({ journeyId: journeyRes.body.journey.id, seats: 1 });
 
-      // 'wallet' is the zero-failure sandbox provider (see payments.test.js).
+      // 'cash' is a zero-failure method with no balance precondition.
       const payRes = await request(app)
         .post('/api/payments')
         .set('Authorization', `Bearer ${riderToken}`)
-        .send({ bookingId: bookingRes.body.booking.id, method: 'wallet' });
+        .send({ bookingId: bookingRes.body.booking.id, method: 'cash' });
       assert.equal(payRes.status, 201);
       return payRes.body.payment.commission_rate;
     }

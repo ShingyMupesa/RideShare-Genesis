@@ -4,6 +4,7 @@ import { verifyJwt } from './lib/jwt.js';
 import { ApiError } from './lib/errors.js';
 import { sendDailyDigest } from './lib/dailyDigest.js';
 import { sweepDuePayments } from './lib/paymentSettlement.js';
+import { sweepMaturedEarnings } from './lib/driverPayouts.js';
 
 import { users } from './routes/users.js';
 import { journeys } from './routes/journeys.js';
@@ -25,6 +26,7 @@ import { liveLocations } from './routes/liveLocations.js';
 import { monetizationPublic, subscriptionPlans, subscriptions } from './routes/monetization.js';
 import { driverBilling, revenueAdmin } from './routes/driverBilling.js';
 import { driverBalance, driverBalanceAdmin } from './routes/driverBalance.js';
+import { driverPayouts, driverPayoutsAdmin } from './routes/driverPayouts.js';
 import { adminTeam } from './routes/adminTeam.js';
 import { referrals, growthAdmin } from './routes/referrals.js';
 import { landingMeta } from './routes/landingMeta.js';
@@ -102,6 +104,8 @@ app.route('/api/monetization', monetizationPublic);
 app.route('/api/pro', driverBilling);
 app.route('/api/driver-balance', driverBalance);
 app.route('/api/admin/driver-balances', driverBalanceAdmin);
+app.route('/api/driver-payouts', driverPayouts);
+app.route('/api/admin/driver-payouts', driverPayoutsAdmin);
 app.route('/api/admin-team', adminTeam);
 app.route('/api/referrals', referrals);
 app.route('/api/admin/growth', growthAdmin);
@@ -187,6 +191,13 @@ export default {
       sweepDuePayments(env.DB, env)
         .then((n) => n && console.log(`[payment-settlement] auto-settled ${n} payment(s)`))
         .catch((err) => console.error('[payment-settlement] sweep failed:', err.message))
+    );
+    // Moves any driver payout earning whose payout_hold_days has elapsed
+    // from "pending" into "available" (see lib/driverPayouts.js).
+    ctx.waitUntil(
+      sweepMaturedEarnings(env.DB, env)
+        .then((n) => n && console.log(`[driver-payouts] matured ${n} earning(s)`))
+        .catch((err) => console.error('[driver-payouts] maturity sweep failed:', err.message))
     );
   },
 };

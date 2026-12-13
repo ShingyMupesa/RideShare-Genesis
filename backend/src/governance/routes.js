@@ -26,6 +26,11 @@ const PLATFORM_SETTINGS = {
   // passenger's "everything is OK" or a filed dispute — or, absent either,
   // the daily sweep auto-settles it (see payments/settlement.js).
   payment_confirmation_window_days: { fallback: () => '2' },
+  // How many days a card/wallet-paid ride's earning sits "pending" in the
+  // driver's payout balance after settlement before it becomes withdrawable
+  // (see driverPayouts/repository.js). Separate from and additional to the
+  // confirmation window above.
+  payout_hold_days: { fallback: () => '14' },
 };
 const PLATFORM_SETTINGS_KEYS = Object.keys(PLATFORM_SETTINGS);
 

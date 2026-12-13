@@ -54,6 +54,7 @@ export default function Booking() {
   const [mpesaPhone, setMpesaPhone] = useState('');
   const [mpesaStatus, setMpesaStatus] = useState(''); // '' | 'awaiting' | 'timeout'
   const [mpesaCustomerMessage, setMpesaCustomerMessage] = useState('');
+  const [walletBalance, setWalletBalance] = useState(null);
   const [selectedMethod, setSelectedMethod] = useState('cash');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,6 +91,7 @@ export default function Booking() {
       if (res.stripe?.enabled) setStripeConfig(res.stripe);
       if (res.mpesa?.enabled) setMpesaEnabled(true);
     });
+    api.driverBalanceMe().then((res) => setWalletBalance(res.balances)).catch(() => setWalletBalance([]));
     if (user?.phone) setMpesaPhone(user.phone);
   }, [load, user?.phone]);
 
@@ -353,7 +355,7 @@ export default function Booking() {
             <>
               <div className="method-grid">
                 {methods
-                  .filter((m) => m !== 'card' && m !== 'wallet' && m !== 'mobile_money') // simulated, no real money moves — see worker/src/lib/providers.js
+                  .filter((m) => m !== 'card' && m !== 'mobile_money') // still-simulated placeholders — see worker/src/lib/providers.js
                   .map((m) => (
                   <div
                     key={m}
@@ -362,6 +364,14 @@ export default function Booking() {
                   >
                     <div style={{ fontSize: '1.4rem' }}>{METHOD_LABELS[m]?.icon || '💰'}</div>
                     <div>{METHOD_LABELS[m]?.label || m}</div>
+                    {m === 'wallet' && walletBalance && (
+                      <div className="muted" style={{ fontSize: '0.75rem' }}>
+                        {(() => {
+                          const bal = walletBalance.find((b) => b.currency === booking.currency);
+                          return bal ? `${bal.currency} ${bal.balance}` : `0 ${booking.currency}`;
+                        })()}
+                      </div>
+                    )}
                   </div>
                 ))}
                 {stripeConfig.enabled && (
@@ -421,9 +431,26 @@ export default function Booking() {
                   </button>
                 </>
               ) : (
-                <button className="btn btn-primary" disabled={busy} onClick={handlePay}>
-                  Pay {booking.currency} {booking.totalPrice}
-                </button>
+                <>
+                  {selectedMethod === 'wallet' &&
+                    (() => {
+                      const bal = walletBalance?.find((b) => b.currency === booking.currency)?.balance ?? 0;
+                      if (bal >= booking.totalPrice) return null;
+                      return (
+                        <p className="alert alert-error" style={{ marginBottom: 12 }}>
+                          Your Wallet balance ({booking.currency} {bal}) isn't enough for this ride.{' '}
+                          <Link to="/wallet">Top up your Wallet</Link>.
+                        </p>
+                      );
+                    })()}
+                  <button
+                    className="btn btn-primary"
+                    disabled={busy || (selectedMethod === 'wallet' && (walletBalance?.find((b) => b.currency === booking.currency)?.balance ?? 0) < booking.totalPrice)}
+                    onClick={handlePay}
+                  >
+                    Pay {booking.currency} {booking.totalPrice}
+                  </button>
+                </>
               )}
             </>
           ) : (

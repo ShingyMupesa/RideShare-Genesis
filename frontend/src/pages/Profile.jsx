@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { useLanguage } from '../context/LanguageContext.jsx';
 import { api, ApiError } from '../services/api.js';
 import PushNotificationToggle from '../components/PushNotificationToggle.jsx';
 import DriverVerificationCard from '../components/DriverVerificationCard.jsx';
@@ -13,7 +12,6 @@ const WEIGHT_KEYS = ['proximity', 'timing', 'price', 'preferences', 'reliability
 
 export default function Profile() {
   const { user, updateUser, logout } = useAuth();
-  const { t } = useLanguage();
   const navigate = useNavigate();
   const profile = user?.profile;
   const [preferences, setPreferences] = useState(profile?.preferences || {});
@@ -191,10 +189,18 @@ export default function Profile() {
       </div>
 
       <div className="card" style={{ marginTop: 20 }}>
-        <h3>{t('nav.balance')}</h3>
-        <p className="muted">Your driver commission balance, top-ups, and free-rides grace period.</p>
-        <Link to="/balance" className="btn btn-secondary">
-          {t('nav.balance')}
+        <h3>Wallet</h3>
+        <p className="muted">Top up and spend on rides; if you drive, it also covers cash-ride commission and the free-rides grace period.</p>
+        <Link to="/wallet" className="btn btn-secondary">
+          Open Wallet
+        </Link>
+      </div>
+
+      <div className="card" style={{ marginTop: 20 }}>
+        <h3>Payouts</h3>
+        <p className="muted">Withdraw real earnings from card- and Wallet-paid rides, once your driver identity is verified.</p>
+        <Link to="/payouts" className="btn btn-secondary">
+          Open Payouts
         </Link>
       </div>
 

@@ -24,10 +24,13 @@ function makeSandboxProvider(name, { failureRate = 0.02 } = {}) {
   };
 }
 
+// 'wallet' is deliberately not a provider here — it's a real Wallet-ledger
+// debit (see routes/driverBalance.js's debitWalletForRide), handled as a
+// special case in routes/payments.js before this map is even consulted,
+// since there's no third-party round-trip to authorize/capture against.
 export const PROVIDERS = {
   card: makeSandboxProvider('card'),
   mobile_money: makeSandboxProvider('mobile_money'),
-  wallet: makeSandboxProvider('wallet', { failureRate: 0 }),
   cash: {
     name: 'cash',
     async authorize({ amount, currency }) {

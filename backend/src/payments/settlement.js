@@ -3,7 +3,14 @@ import { getSetting } from '../governance/platformSettings.js';
 import { getJourneyById } from '../journeys/repository.js';
 import { getBookingById } from '../bookings/repository.js';
 import { debitForCashCommission, creditBackCommission } from '../driverBalance/repository.js';
+import { creditEarning, clawbackEarning } from '../driverPayouts/repository.js';
 import { recordAuditEvent } from '../governance/auditLog.js';
+
+// Methods where the platform actually received the rider's money (unlike
+// cash, which never touches Genesis) — so settling one of these owes the
+// driver a real payout (fare minus commission) rather than debiting a
+// commission the driver already owes from cash in hand.
+const LIVE_MONEY_METHODS = ['card_stripe', 'wallet'];
 
 // Confirm-or-auto-settle window on a captured payment, modelled on the
 // escrow/pending-balance pattern online marketplaces (Vinted among them)
@@ -80,11 +87,18 @@ export function markReversed(paymentId) {
 
   db.prepare(`UPDATE payments SET settlement_status = 'reversed' WHERE id = ?`).run(paymentId);
 
-  if (wasAlreadySettled && before.method === 'cash' && Number(before.commission_amount) > 0) {
-    const booking = getBookingById(before.booking_id);
-    const journey = booking ? getJourneyById(booking.journeyId) : null;
-    if (journey?.ownerId) {
-      creditBackCommission({ driverUserId: journey.ownerId, currency: before.currency, amount: before.commission_amount, bookingId: before.booking_id });
+  if (!wasAlreadySettled) return;
+
+  const booking = getBookingById(before.booking_id);
+  const journey = booking ? getJourneyById(booking.journeyId) : null;
+  if (!journey?.ownerId) return;
+
+  if (before.method === 'cash' && Number(before.commission_amount) > 0) {
+    creditBackCommission({ driverUserId: journey.ownerId, currency: before.currency, amount: before.commission_amount, bookingId: before.booking_id });
+  } else if (LIVE_MONEY_METHODS.includes(before.method)) {
+    const earning = Number(before.amount) - Number(before.commission_amount);
+    if (earning > 0) {
+      clawbackEarning({ driverUserId: journey.ownerId, currency: before.currency, amount: earning, paymentId: before.id, bookingId: before.booking_id });
     }
   }
 }
@@ -106,11 +120,20 @@ export function finalizePayment(paymentId, trigger = 'unspecified') {
   if (!result.changes) return null;
 
   const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(paymentId);
-  if (payment.method === 'cash' && Number(payment.commission_amount) > 0) {
-    const booking = getBookingById(payment.booking_id);
-    const journey = booking ? getJourneyById(booking.journeyId) : null;
-    if (journey?.ownerId) {
+  const booking = getBookingById(payment.booking_id);
+  const journey = booking ? getJourneyById(booking.journeyId) : null;
+  if (journey?.ownerId) {
+    if (payment.method === 'cash' && Number(payment.commission_amount) > 0) {
       debitForCashCommission({ driverUserId: journey.ownerId, currency: payment.currency, amount: payment.commission_amount, bookingId: payment.booking_id });
+    } else if (LIVE_MONEY_METHODS.includes(payment.method)) {
+      // The platform already holds this money (a real Stripe charge, or a
+      // Wallet debit funded by an earlier top-up) — the driver is owed
+      // fare minus commission, held in driverPayouts' separate ledger
+      // until payout_hold_days clears (see driverPayouts/repository.js).
+      const earning = Number(payment.amount) - Number(payment.commission_amount);
+      if (earning > 0) {
+        creditEarning({ driverUserId: journey.ownerId, currency: payment.currency, amount: earning, paymentId: payment.id, bookingId: payment.booking_id });
+      }
     }
   }
 

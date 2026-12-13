@@ -25,6 +25,7 @@ import { router as adminPaymentsRouter } from './adminPayments/routes.js';
 import { router as funnelStatsRouter } from './funnelStats/routes.js';
 import { router as driverBillingRouter, revenueRouter } from './driverBilling/routes.js';
 import { router as driverBalanceRouter, adminRouter as driverBalanceAdminRouter } from './driverBalance/routes.js';
+import { router as driverPayoutsRouter, adminRouter as driverPayoutsAdminRouter } from './driverPayouts/routes.js';
 import { ApiError } from './utils/errors.js';
 
 export function createApp() {
@@ -77,6 +78,8 @@ export function createApp() {
   app.use('/api/admin/revenue', revenueRouter);
   app.use('/api/driver-balance', driverBalanceRouter);
   app.use('/api/admin/driver-balances', driverBalanceAdminRouter);
+  app.use('/api/driver-payouts', driverPayoutsRouter);
+  app.use('/api/admin/driver-payouts', driverPayoutsAdminRouter);
 
   app.use((req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: `No route for ${req.method} ${req.path}` } });

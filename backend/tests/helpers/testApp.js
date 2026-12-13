@@ -7,6 +7,7 @@ export async function buildTestApp() {
   process.env.DATABASE_FILE = tmpFile;
   process.env.JWT_SECRET = 'test-secret';
   process.env.CLIENT_ORIGIN = '*';
+  process.env.PAYOUT_ENCRYPTION_KEY = 'test-payout-encryption-key';
 
   const { runMigrations } = await import('../../src/db/migrate.js');
   runMigrations();

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { requireAuth, optionalAuth } from '../lib/auth.js';
-import { requireAdmin } from '../lib/adminAuth.js';
+import { requireAdmin, requireRealAdmin } from '../lib/adminAuth.js';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../lib/errors.js';
 import { recordAuditEvent } from '../lib/audit.js';
 import { resolveAdminPrincipal, canAccess } from '../lib/adminTeam.js';
@@ -26,11 +26,8 @@ driverVerification.get('/settings', async (c) => {
   return c.json({ enforced: await DriverVerification.isEnforced(db) });
 });
 
-// Admin actions below use the same shared-secret ADMIN_TOKEN gate as the
-// rest of the /admin dashboard (tracking.js /stats, feedback.js /list) —
-// there's no per-admin login on that dashboard, so "who reviewed this" is
-// captured as a free-text reviewer name typed into the form instead of a
-// JWT identity.
+// /settings is a low-stakes toggle (enforcement on/off), so it stays on
+// the ordinary requireAdmin gate — break-glass access is fine here.
 driverVerification.post('/settings', requireAdmin, async (c) => {
   const db = c.env.DB;
   await DriverVerification.ensureDriverVerificationSchema(db);
@@ -161,23 +158,38 @@ driverVerification.get('/queue', requireAdmin, async (c) => {
   return c.json({ submissions: await DriverVerification.listQueue(db, { status }) });
 });
 
-driverVerification.post('/:id/approve', requireAdmin, async (c) => {
+// Approving/rejecting a driver's identity documents is sensitive enough
+// that the shared break-glass ADMIN_TOKEN is refused here — requireRealAdmin
+// forces a personal admin sign-in, and reviewedBy is that admin's own real
+// name, never a free-text field the caller can type anything into. This
+// closes the gap documented in CLAUDE.md: before this, anyone holding the
+// one shared token could approve any driver's documents with no real
+// per-admin audit trail.
+async function reviewerIdentity(c) {
+  const admin = c.get('admin');
+  const row = await c.env.DB.prepare('SELECT full_name, email FROM users WHERE id = ?').bind(admin.userId).first();
+  return row ? `${row.full_name} <${row.email}>` : admin.userId;
+}
+
+driverVerification.post('/:id/approve', requireRealAdmin, async (c) => {
   const db = c.env.DB;
   await DriverVerification.ensureDriverVerificationSchema(db);
 
   const submission = await DriverVerification.getSubmissionById(db, c.req.param('id'));
   if (!submission) throw NotFound('Submission not found');
   const body = await c.req.json().catch(() => ({}));
+  const reviewedBy = await reviewerIdentity(c);
   const updated = await DriverVerification.reviewSubmission(db, c.req.param('id'), {
     status: 'verified',
-    reviewedBy: body.reviewerName?.trim() || 'admin',
+    reviewedBy,
     reviewNote: body.reviewNote,
   });
   await recordAuditEvent(db, {
+    actorId: c.get('admin').userId,
     eventType: 'driver_verification.approved',
     entityType: 'driver_verification',
     entityId: submission.id,
-    metadata: { userId: submission.user_id, reviewedBy: body.reviewerName?.trim() || 'admin' },
+    metadata: { userId: submission.user_id, reviewedBy },
   });
   await notifyUser(db, c.env, submission.user_id);
 
@@ -191,7 +203,7 @@ driverVerification.post('/:id/approve', requireAdmin, async (c) => {
   return c.json({ submission: updated });
 });
 
-driverVerification.post('/:id/reject', requireAdmin, async (c) => {
+driverVerification.post('/:id/reject', requireRealAdmin, async (c) => {
   const db = c.env.DB;
   await DriverVerification.ensureDriverVerificationSchema(db);
 
@@ -199,16 +211,18 @@ driverVerification.post('/:id/reject', requireAdmin, async (c) => {
   if (!submission) throw NotFound('Submission not found');
   const body = await c.req.json().catch(() => ({}));
   if (!body.reviewNote?.trim()) throw BadRequest('reviewNote is required when rejecting a submission');
+  const reviewedBy = await reviewerIdentity(c);
   const updated = await DriverVerification.reviewSubmission(db, c.req.param('id'), {
     status: 'rejected',
-    reviewedBy: body.reviewerName?.trim() || 'admin',
+    reviewedBy,
     reviewNote: body.reviewNote.trim(),
   });
   await recordAuditEvent(db, {
+    actorId: c.get('admin').userId,
     eventType: 'driver_verification.rejected',
     entityType: 'driver_verification',
     entityId: submission.id,
-    metadata: { userId: submission.user_id, reviewedBy: body.reviewerName?.trim() || 'admin' },
+    metadata: { userId: submission.user_id, reviewedBy },
   });
   await notifyUser(db, c.env, submission.user_id);
   return c.json({ submission: updated });

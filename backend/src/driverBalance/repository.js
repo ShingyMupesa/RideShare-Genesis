@@ -64,6 +64,42 @@ export function isDriverInGracePeriod(driverUserId) {
   return getGraceStatus(driverUserId).active;
 }
 
+// This table (despite its name) is the generic per-user Wallet ledger: any
+// registered user — rider or driver — can hold a balance here, topped up
+// via Card or mobile money (createTopup/activateTopup below, already
+// generic) and spent on rides. It's deliberately never withdrawable to
+// cash — see driverPayouts/repository.js for the separate, withdrawable
+// ledger that tracks real driver earnings instead.
+
+// Pays for a booking out of the payer's Wallet balance. The conditional
+// `balance >= ?` in the WHERE clause is what makes this safe to call from
+// two concurrent requests for the same booking (or an over-eager retry):
+// only one can ever see enough balance and actually win the UPDATE.
+export function debitWalletForRide({ userId, currency, amount, bookingId }) {
+  if (!(amount > 0)) return false;
+  const result = db
+    .prepare(`UPDATE driver_balances SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND currency = ? AND balance >= ?`)
+    .run(amount, userId, currency, amount);
+  if (!result.changes) return false;
+  db.prepare(
+    'INSERT INTO driver_balance_entries (id, user_id, currency, amount, entry_type, booking_id, note) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(newId('balanceEntry'), userId, currency, -amount, 'wallet_ride_payment', bookingId, 'Paid for a ride with Wallet');
+  return true;
+}
+
+// Refunds a wallet-paid ride straight back into the rider's Wallet — no
+// external provider call needed (unlike a Stripe refund), since the money
+// never left the platform's own ledger in the first place.
+export function creditWalletRefund({ userId, currency, amount, bookingId }) {
+  if (!(amount > 0)) return;
+  applyBalanceDelta({ userId, currency, amount, entryType: 'wallet_ride_refund', bookingId, note: 'Ride refunded back to Wallet' });
+}
+
+export function getWalletBalance(userId, currency) {
+  const row = db.prepare('SELECT balance FROM driver_balances WHERE user_id = ? AND currency = ?').get(userId, currency);
+  return Number(row?.balance || 0);
+}
+
 // Called from payments/routes.js when a cash payment is captured.
 export function debitForCashCommission({ driverUserId, currency, amount, bookingId }) {
   if (!driverUserId || !(amount > 0)) return;

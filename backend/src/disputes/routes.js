@@ -7,6 +7,7 @@ import { assertBookingAccess } from '../messaging/routes.js';
 import { recordAuditEvent } from '../governance/auditLog.js';
 import { refundPayment } from '../payments/stripe.js';
 import { markDisputed, markReversed, finalizePayment } from '../payments/settlement.js';
+import { creditWalletRefund } from '../driverBalance/repository.js';
 
 export const router = Router();
 
@@ -116,11 +117,13 @@ router.post(
         // disputedAmount was set larger.
         const refundAmount = Math.min(Number(dispute.disputedAmount ?? payment.amount), payment.amount);
 
-        // Stripe is the only method here with a real refund API to call —
-        // cash/mobile_money/wallet/M-Pesa sandbox payments have none, so for
-        // those this is bookkeeping-only: just flip the stored status to
-        // reflect what actually happened operationally (e.g. cash handed
-        // back).
+        // Stripe is the only method here with a real external refund API to
+        // call. Wallet is the platform's own ledger, so a refund there is
+        // just a straight credit back to the rider — no provider involved,
+        // and (unlike Stripe) it lands instantly. cash/mobile_money/M-Pesa
+        // sandbox payments have neither, so for those this stays
+        // bookkeeping-only: flip the stored status to reflect what actually
+        // happened operationally (e.g. cash handed back in person).
         if (payment.method === 'card_stripe' && payment.reference && process.env.STRIPE_SECRET_KEY) {
           try {
             await refundPayment({
@@ -132,6 +135,8 @@ router.post(
           } catch (err) {
             throw BadRequest(err.message || 'Stripe refund failed');
           }
+        } else if (payment.method === 'wallet') {
+          creditWalletRefund({ userId: payment.payer_id, currency: payment.currency, amount: refundAmount, bookingId: payment.booking_id });
         }
         refundedPayment = Payments.updatePaymentStatus(payment.id, 'REFUNDED', payment.reference);
         // The commission debit this payment was holding (see

@@ -118,6 +118,48 @@ export async function isDriverInGracePeriod(db, driverUserId) {
   return (await getGraceStatus(db, driverUserId)).active;
 }
 
+// This table (despite its name) is the generic per-user Wallet ledger: any
+// registered user — rider or driver — can hold a balance here, topped up
+// via Card or mobile money (checkout routes below, already generic) and
+// spent on rides. Deliberately never withdrawable to cash — see
+// lib/driverPayouts.js for the separate, withdrawable ledger that tracks
+// real driver earnings instead.
+
+// Pays for a booking out of the payer's Wallet balance. The conditional
+// `balance >= ?` in the WHERE clause is what makes this safe against two
+// concurrent requests for the same booking: only one can ever see enough
+// balance and actually win the UPDATE, the same shape as
+// lib/driverPayouts.js's withdrawal reservation.
+export async function debitWalletForRide(db, { userId, currency, amount, bookingId }) {
+  if (!(amount > 0)) return false;
+  await ensureDriverBalanceTables(db);
+  const result = await db
+    .prepare(`UPDATE driver_balances SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND currency = ? AND balance >= ?`)
+    .bind(amount, userId, currency, amount)
+    .run();
+  if (!result.meta?.changes) return false;
+  await db
+    .prepare('INSERT INTO driver_balance_entries (id, user_id, currency, amount, entry_type, booking_id, note) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(newId('balanceEntry'), userId, currency, -amount, 'wallet_ride_payment', bookingId, 'Paid for a ride with Wallet')
+    .run();
+  return true;
+}
+
+// Refunds a wallet-paid ride straight back into the rider's Wallet — no
+// external provider call needed, since the money never left the
+// platform's own ledger in the first place.
+export async function creditWalletRefund(db, { userId, currency, amount, bookingId }) {
+  if (!(amount > 0)) return;
+  await ensureDriverBalanceTables(db);
+  await applyBalanceDelta(db, { userId, currency, amount, entryType: 'wallet_ride_refund', bookingId, note: 'Ride refunded back to Wallet' });
+}
+
+export async function getWalletBalance(db, userId, currency) {
+  await ensureDriverBalanceTables(db);
+  const row = await db.prepare('SELECT balance FROM driver_balances WHERE user_id = ? AND currency = ?').bind(userId, currency).first();
+  return Number(row?.balance || 0);
+}
+
 // Called from payments.js when a cash payment is captured. Negative amount
 // (a debit) — the only place this module is driven from outside itself.
 export async function debitForCashCommission(db, { driverUserId, currency, amount, bookingId }) {

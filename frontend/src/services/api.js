@@ -130,6 +130,10 @@ export const api = {
   driverBalanceMpesaCheckout: (amount, phone) => request('/driver-balance/checkout/mpesa', { method: 'POST', body: { amount, phone } }),
   driverBalanceMpesaStatus: (topupId) => request(`/driver-balance/checkout/mpesa/${topupId}/status`),
 
+  // Driver payouts (withdrawable earnings from card/Wallet-paid rides)
+  driverPayoutsMe: () => request('/driver-payouts/me'),
+  requestDriverPayout: (payload) => request('/driver-payouts', { method: 'POST', body: payload }),
+
   // Messaging
   listMessages: (bookingId) => request(`/messages/booking/${bookingId}`),
   sendMessage: (bookingId, body) => request(`/messages/booking/${bookingId}`, { method: 'POST', body: { body } }),
